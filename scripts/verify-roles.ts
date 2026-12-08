@@ -8,6 +8,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { businesses, sessions, users } from "../src/server/db/schema";
 import { createSession } from "../src/server/auth/session";
+import { addIstDays, istDateOf } from "../src/lib/time";
 
 const base = process.argv[2] ?? "http://localhost:3100";
 const CUSTOMER_PHONE = "+919111111111";
@@ -37,6 +38,9 @@ function checks(shop: string): Check[] {
     ["staff", "/business", "Staff", "Register your shop"],
     ["staff", "/admin", null, "Platform overview"],
     ["staff", `${b}/vehicles`, "Activa", "Add vehicle"],
+    ["staff", `${b}/calendar`, "Tap a free hour", null],
+    ["customer", `${b}/calendar`, null, "Tap a free hour"],
+    ["owner", `${b}/calendar?date=${addIstDays(istDateOf(new Date()), 1)}`, "Demo walk-in customer", null],
     ["staff", `${b}/vehicles/new`, null, "Registration number"],
     ["staff", `${b}/profile`, null, "Opening hours"],
     ["staff", `${b}/staff`, null, "Add staff"],

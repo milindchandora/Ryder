@@ -7,7 +7,8 @@ import type { BusinessStatus, MemberRole } from "@/server/db/schema";
 export type ShopRole = MemberRole | "ADMIN";
 
 export type ShopAction =
-  | "shop.view" // see the dashboard, vehicles list, profile
+  | "shop.view" // see the dashboard, vehicles list, calendar
+  | "block.manage" // create/remove blocks (offline bookings, maintenance)
   | "shop.editProfile" // profile and opening hours
   | "vehicle.edit" // add/edit vehicles, hourly and 24-hour prices, photos
   | "fee.edit" // shop default + per-vehicle reservation fee
@@ -17,6 +18,7 @@ export type ShopAction =
 
 const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
+  "block.manage",
   "shop.editProfile",
   "vehicle.edit",
   "fee.edit",
@@ -25,7 +27,7 @@ const OWNER_ACTIONS: ShopAction[] = [
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
-  STAFF: ["shop.view"],
+  STAFF: ["shop.view", "block.manage"],
   OWNER: OWNER_ACTIONS,
   ADMIN: [...OWNER_ACTIONS, "acceptMode.set"],
 };

@@ -6,10 +6,10 @@ export default function HomePage() {
     <>
       <SiteHeader />
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
-        <h1 className="text-3xl font-semibold tracking-tight">Rent a bike or scooter near you</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Rent a bike or scooter near you — every shop in one place</h1>
         <p className="mt-3 max-w-prose text-neutral-600">
-          Compare vehicles from local rental shops and reserve for today or tomorrow. Vehicle search arrives in a
-          later build phase.
+          Compare vehicles and prices from rental shops near you, and book any of them by paying just its
+          reservation fee online. Pay the rest at the shop. Vehicle search arrives in a later build phase.
         </p>
         <div className="mt-10 max-w-prose rounded-xl border border-neutral-200 p-5">
           <h2 className="font-semibold">Own a bike or scooter rental shop?</h2>

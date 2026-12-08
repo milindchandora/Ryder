@@ -18,6 +18,7 @@ import { parseRupeesToPaise } from "@/lib/money";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { parseDayHours, type DayHours, type Weekday } from "@/server/domain/shop/opening-hours";
 import { trialEndsAt } from "@/server/domain/shop/rules";
+import { normalizeMapsUrl } from "@/server/domain/shop/maps";
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -36,17 +37,22 @@ const profileSchema = z.object({
   contactPhone: z.string(),
   address: text(300),
   area: text(80),
+  mapsUrl: z.string().optional().default(""),
   description: optionalText(1000),
 });
 
 export type ProfileInput = z.input<typeof profileSchema>;
 
-function parseProfile(input: ProfileInput): Result<{ value: z.output<typeof profileSchema> & { contactPhone: string } }> {
+type Profile = Omit<z.output<typeof profileSchema>, "mapsUrl"> & { contactPhone: string; mapsUrl: string | null };
+
+function parseProfile(input: ProfileInput): Result<{ value: Profile }> {
   const parsed = profileSchema.safeParse(input);
   if (!parsed.success) return fail("Fill in the shop name, address and area.");
   const contactPhone = normalizeIndianMobile(parsed.data.contactPhone);
   if (!contactPhone) return fail("Enter a valid 10-digit mobile number for the shop.");
-  return { ok: true, value: { ...parsed.data, contactPhone } };
+  const mapsUrl = normalizeMapsUrl(parsed.data.mapsUrl);
+  if (mapsUrl === "INVALID") return fail("Paste the shop's link from Google Maps (Share → Copy link).");
+  return { ok: true, value: { ...parsed.data, contactPhone, mapsUrl } };
 }
 
 /** Opening hours as typed in the form: weekday → { open, close } or closed. */
@@ -89,7 +95,7 @@ export async function registerShop(db: Db, userId: string, input: SignupInput): 
       .returning({ id: businesses.id });
     await tx.insert(businessMembers).values({ businessId: b.id, userId, role: "OWNER" });
     await tx.insert(businessSettings).values({ businessId: b.id });
-    await tx.insert(branches).values({ businessId: b.id, cityId: city.id, address: p.address, area: p.area });
+    await tx.insert(branches).values({ businessId: b.id, cityId: city.id, address: p.address, area: p.area, mapsUrl: p.mapsUrl });
     await tx.insert(openingHours).values(hours.hours.map((h) => ({ businessId: b.id, ...h })));
     return b.id;
   });
@@ -136,7 +142,7 @@ export async function updateProfile(db: Db, businessId: string, input: ProfileIn
       .update(businesses)
       .set({ name: p.name, contactPhone: p.contactPhone, description: p.description })
       .where(eq(businesses.id, businessId));
-    await tx.update(branches).set({ address: p.address, area: p.area }).where(eq(branches.businessId, businessId));
+    await tx.update(branches).set({ address: p.address, area: p.area, mapsUrl: p.mapsUrl }).where(eq(branches.businessId, businessId));
   });
   return { ok: true };
 }

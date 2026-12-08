@@ -13,7 +13,7 @@ export function createTestDb(): { db: Db; pool: Pool } {
 /** Empties every table, keeping the schema. */
 export async function resetDb(db: Db) {
   await db.execute(sql`
-    TRUNCATE vehicle_photos, vehicles, opening_hours, branches, business_settings, sessions, otp_challenges, business_members, businesses, users, plans, vehicle_types, cities
+    TRUNCATE vehicle_occupancy, booking_events, bookings, blocks, vehicle_photos, vehicles, opening_hours, branches, business_settings, sessions, otp_challenges, business_members, businesses, users, plans, vehicle_types, cities
     RESTART IDENTITY CASCADE
   `);
 }

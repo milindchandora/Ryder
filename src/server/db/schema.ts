@@ -1,7 +1,7 @@
 /**
  * RYDER database schema.
  * Phase 1: users, login, roles, reference data. Phase 2: shop profile, settings, opening hours, vehicles, photos.
- * Later phases add occupancy (bookings + blocks) and subscriptions.
+ * Phase 3: bookings (holds for now), blocks, and the shared occupancy table. Phase 6 adds subscriptions.
  *
  * Rules (see RYDER_INSTRUCTIONS.md):
  * - All timestamps are `timestamptz` (stored as UTC).
@@ -9,9 +9,11 @@
  * - Cities, vehicle types and plans are DATA rows, never code enums.
  */
 import { sql } from "drizzle-orm";
+import { BOOKING_STATUSES } from "@/server/domain/booking/lifecycle";
 import {
   boolean,
   check,
+  customType,
   index,
   integer,
   pgEnum,
@@ -203,6 +205,8 @@ export const branches = pgTable(
     address: text("address").notNull(),
     /** Neighbourhood shown in search, e.g. "Alkapuri". */
     area: text("area").notNull(),
+    /** Owner's Google Maps "Share" link (D-36). Optional: directions fall back to the address. */
+    mapsUrl: text("maps_url"),
     createdAt: createdAt(),
   },
   (t) => [index("branches_business_idx").on(t.businessId)],
@@ -290,6 +294,135 @@ export const vehiclePhotos = pgTable(
   (t) => [index("vehicle_photos_vehicle_idx").on(t.vehicleId, t.position)],
 );
 
+// ─── Bookings, blocks and occupancy (Phase 3) ─────────────────────────────────
+
+/** PostgreSQL tstzrange, read/written as its text form, e.g. ["2026-12-09 04:30:00+00","2026-12-09 06:45:00+00"). */
+const tstzrange = customType<{ data: string }>({ dataType: () => "tstzrange" });
+
+export const bookingStatus = pgEnum("booking_status", BOOKING_STATUSES);
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => users.id),
+    status: bookingStatus("status").notNull(),
+    startAt: tsz("start_at").notNull(),
+    endAt: tsz("end_at").notNull(),
+    hours: integer("hours").notNull(),
+    /** D-10: set while the booking is a HOLD. */
+    holdExpiresAt: tsz("hold_expires_at"),
+    // Copies taken when the booking is created (§7) — later price or setting changes never alter them.
+    hourlyPricePaise: integer("hourly_price_paise").notNull(),
+    dayPricePaise: integer("day_price_paise").notNull(),
+    rentPaise: integer("rent_paise").notNull(),
+    reservationFeePaise: integer("reservation_fee_paise").notNull(),
+    balancePaise: integer("balance_paise").notNull(),
+    securityDepositPaise: integer("security_deposit_paise").notNull(),
+    acceptMode: acceptMode("accept_mode").notNull(),
+    bufferMin: integer("buffer_min").notNull(),
+    lateChargeNote: text("late_charge_note"),
+    createdAt: createdAt(),
+    updatedAt: tsz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("bookings_vehicle_idx").on(t.vehicleId, t.startAt),
+    index("bookings_business_idx").on(t.businessId, t.startAt),
+    index("bookings_customer_idx").on(t.customerId, t.createdAt),
+    check("bookings_range", sql`${t.startAt} < ${t.endAt}`),
+    check("bookings_money", sql`${t.rentPaise} >= ${t.reservationFeePaise} AND ${t.balancePaise} = ${t.rentPaise} - ${t.reservationFeePaise}`),
+  ],
+);
+
+/** Every booking status change: who, when, from → to, why (§17). */
+export const bookingEvents = pgTable(
+  "booking_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    fromStatus: bookingStatus("from_status"),
+    toStatus: bookingStatus("to_status").notNull(),
+    /** Null when the system did it (e.g. hold expiry). */
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    reason: text("reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("booking_events_booking_idx").on(t.bookingId, t.createdAt)],
+);
+
+export const blockReason = pgEnum("block_reason", ["WALK_IN", "PHONE", "WHATSAPP", "MAINTENANCE", "OTHER"]);
+
+/** Time the shop takes a vehicle off RYDER: offline bookings (walk-in, phone, WhatsApp) or maintenance (§8). */
+export const blocks = pgTable(
+  "blocks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id),
+    startAt: tsz("start_at").notNull(),
+    endAt: tsz("end_at").notNull(),
+    reason: blockReason("reason").notNull(),
+    /** Shop's own note, e.g. customer name and phone for a walk-in. */
+    note: text("note"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    removedAt: tsz("removed_at"),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("blocks_vehicle_idx").on(t.vehicleId, t.startAt), check("blocks_range", sql`${t.startAt} < ${t.endAt}`)],
+);
+
+export const occupancyKind = pgEnum("occupancy_kind", ["BOOKING", "BLOCK"]);
+
+/**
+ * One row per booking or block that may hold a vehicle's time. The exclusion constraint
+ * `vehicle_occupancy_no_overlap` (migration 0003) makes double booking impossible in the database:
+ * no two ACTIVE rows for the same vehicle may have overlapping `occupied_range`.
+ */
+export const vehicleOccupancy = pgTable(
+  "vehicle_occupancy",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id),
+    kind: occupancyKind("kind").notNull(),
+    bookingId: uuid("booking_id")
+      .unique()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    blockId: uuid("block_id")
+      .unique()
+      .references(() => blocks.id, { onDelete: "cascade" }),
+    /** [start, end + buffer) for bookings, [start, end) for blocks. */
+    occupiedRange: tstzrange("occupied_range").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    /** Copied from the booking while it's a HOLD: a hold only counts while now < this (§17). */
+    holdExpiresAt: tsz("hold_expires_at"),
+  },
+  (t) => [
+    index("vehicle_occupancy_vehicle_idx").on(t.vehicleId),
+    check(
+      "occupancy_one_source",
+      sql`(${t.kind} = 'BOOKING' AND ${t.bookingId} IS NOT NULL AND ${t.blockId} IS NULL)
+          OR (${t.kind} = 'BLOCK' AND ${t.blockId} IS NOT NULL AND ${t.bookingId} IS NULL)`,
+    ),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Business = typeof businesses.$inferSelect;
 export type MemberRole = (typeof memberRole.enumValues)[number];
@@ -298,3 +431,6 @@ export type Vehicle = typeof vehicles.$inferSelect;
 export type VehicleStatus = (typeof vehicleStatus.enumValues)[number];
 export type AcceptMode = (typeof acceptMode.enumValues)[number];
 export type BusinessSettings = typeof businessSettings.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+export type Block = typeof blocks.$inferSelect;
+export type BlockReason = (typeof blockReason.enumValues)[number];

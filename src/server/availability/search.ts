@@ -1,0 +1,113 @@
+/**
+ * Vehicle search (§8.5): which vehicles can be booked for [start, end)?
+ * Rules are checked by the pure `checkBookingRequest`; conflicts by one query on the occupancy table.
+ * Results are never cached — availability must always be fresh (D-29).
+ */
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { Db } from "@/server/db";
+import {
+  branches,
+  businessSettings,
+  businesses,
+  openingHours,
+  vehicleOccupancy,
+  vehicleTypes,
+  vehicles,
+} from "@/server/db/schema";
+import { checkBookingRequest, occupiedUntil } from "@/server/domain/availability/rules";
+import { rentForHours } from "@/server/domain/pricing/rent";
+import type { DayHours } from "@/server/domain/shop/opening-hours";
+import { liveOccupancy, rangeSql } from "./occupancy";
+
+export type SearchQuery = { cityId: string; start: Date; end: Date; vehicleTypeId?: string };
+
+export type SearchResult = {
+  vehicleId: string;
+  brand: string;
+  model: string;
+  typeName: string;
+  businessId: string;
+  shopName: string;
+  area: string;
+  hours: number;
+  rentPaise: number;
+  reservationFeePaise: number;
+  securityDepositPaise: number;
+  lateChargeNote: string | null;
+};
+
+export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery): Promise<SearchResult[]> {
+  const candidates = await db
+    .select({ vehicle: vehicles, business: businesses, settings: businessSettings, area: branches.area, typeName: vehicleTypes.name })
+    .from(vehicles)
+    .innerJoin(businesses, eq(businesses.id, vehicles.businessId))
+    .innerJoin(businessSettings, eq(businessSettings.businessId, businesses.id))
+    .innerJoin(branches, eq(branches.id, vehicles.branchId))
+    .innerJoin(vehicleTypes, eq(vehicleTypes.id, vehicles.vehicleTypeId))
+    .where(
+      and(
+        eq(branches.cityId, q.cityId),
+        eq(vehicles.status, "ACTIVE"),
+        eq(vehicleTypes.isEnabled, true),
+        inArray(businesses.status, ["TRIAL", "ACTIVE", "GRACE"]),
+        q.vehicleTypeId ? eq(vehicles.vehicleTypeId, q.vehicleTypeId) : undefined,
+      ),
+    )
+    .orderBy(asc(vehicles.hourlyPricePaise));
+  if (candidates.length === 0) return [];
+
+  const shopIds = [...new Set(candidates.map((c) => c.business.id))];
+  const hourRows = await db.select().from(openingHours).where(inArray(openingHours.businessId, shopIds));
+  const hoursByShop = new Map<string, DayHours[]>();
+  for (const h of hourRows) {
+    const list = hoursByShop.get(h.businessId) ?? [];
+    list.push({ weekday: h.weekday as DayHours["weekday"], openMinute: h.openMinute, closeMinute: h.closeMinute });
+    hoursByShop.set(h.businessId, list);
+  }
+
+  const allowed = candidates.flatMap((c) => {
+    const r = checkBookingRequest(now, q.start, q.end, c.vehicle, {
+      status: c.business.status,
+      hours: hoursByShop.get(c.business.id) ?? [],
+      bookingWindowDays: c.settings.bookingWindowDays,
+      lockAt: null, // TODO(Phase 6)
+    });
+    return r.ok ? [{ ...c, hours: r.hours }] : [];
+  });
+  if (allowed.length === 0) return [];
+
+  // The new booking would occupy [start, end + its shop's buffer). Group by buffer so each vehicle is
+  // checked against exactly the range it would take.
+  const busy = new Set<string>();
+  const byBuffer = Map.groupBy(allowed, (c) => c.settings.bufferMin);
+  for (const [bufferMin, group] of byBuffer) {
+    const rows = await db
+      .selectDistinct({ vehicleId: vehicleOccupancy.vehicleId })
+      .from(vehicleOccupancy)
+      .where(
+        and(
+          inArray(vehicleOccupancy.vehicleId, group.map((c) => c.vehicle.id)),
+          liveOccupancy(now),
+          sql`${vehicleOccupancy.occupiedRange} && ${rangeSql(q.start, occupiedUntil(q.end, bufferMin))}`,
+        ),
+      );
+    for (const r of rows) busy.add(r.vehicleId);
+  }
+
+  return allowed
+    .filter((c) => !busy.has(c.vehicle.id))
+    .map((c) => ({
+      vehicleId: c.vehicle.id,
+      brand: c.vehicle.brand,
+      model: c.vehicle.model,
+      typeName: c.typeName,
+      businessId: c.business.id,
+      shopName: c.business.name,
+      area: c.area,
+      hours: c.hours,
+      rentPaise: rentForHours(c.hours, c.vehicle),
+      reservationFeePaise: c.vehicle.reservationFeePaise,
+      securityDepositPaise: c.vehicle.securityDepositPaise,
+      lateChargeNote: c.settings.lateChargeEnabled ? c.settings.lateChargeNote : null,
+    }));
+}

@@ -19,6 +19,10 @@
 
 RYDER is a vehicle rental marketplace and rental-management platform for India.
 
+> **The idea in one line:** every rental shop near you in one app — compare their vehicles and prices side by side, and book any vehicle from any shop by paying only its reservation fee online (the rest is paid at the shop).
+
+RYDER is **not** "rent a vehicle for ₹100". The reservation fee is set by each shop and differs per vehicle (D-03); the value is choice, comparison and a guaranteed booking from many shops in one place.
+
 - **Customers** find, compare and reserve vehicles from many independent rental shops in one place.
 - **Rental shops** manage vehicles, prices, availability, bookings, customers and staff from a dashboard.
 - **RYDER admins** approve shops, configure shop settings, manage subscriptions and oversee the platform.
@@ -111,6 +115,8 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-33 | 2026-12-08 | **Shop setup is editable in `PENDING_APPROVAL`, `TRIAL`, `ACTIVE`, `GRACE`** and read-only in `LOCKED`, `SUSPENDED`, `REJECTED`. |
 | D-34 | 2026-12-08 | **Vehicle photos:** up to 6 per vehicle, JPG/PNG/WebP checked by file content, max 5 MB (the browser shrinks photos to 1600 px first). Stored in a local folder in development; Cloudflare R2 must be configured before Phase 8. Registration numbers are unique across RYDER. |
 | D-35 | 2026-12-08 | **Payments start in Razorpay test mode; no GST/company needed yet.** The pilot runs on test keys; live keys and company details are added later without code changes. **Route isn't available in test mode**, so payouts to shops go through a small `ShopPayouts` interface: in test mode it records a *simulated* transfer (and reversal) in our database; the Razorpay Route version is plugged in when the live account has Route activated. |
+| D-36 | 2026-12-09 | **Every shop has "Get directions".** Owners may paste their Google Maps share link (only Google Maps links are accepted); customers tap it to open directions. Without a link, directions are built from the written address, so every shop always has one. Shown in the dashboard now, and to customers on the shop/vehicle page and in the booking confirmation (Phases 4–5). |
+| D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) with no buffer and use 15-minute steps;** bookings use whole hours plus the shop buffer. Consequence of D-11 + D-14: after a booking ending 12:00, the next online booking can start at 13:00 at the earliest. |
 
 ---
 

@@ -15,6 +15,27 @@
       "when": 1796739745990,
       "tag": "0001_shops_and_vehicles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796758257638,
+      "tag": "0002_bookings_blocks_occupancy",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796758271222,
+      "tag": "0003_no_double_booking",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796758602030,
+      "tag": "0004_shop_maps_link",
+      "breakpoints": true
     }
   ]
 }

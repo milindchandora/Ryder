@@ -1,10 +1,10 @@
 # RYDER
 
-**Online booking for local bike and scooter rental shops.** Customers find a vehicle near them, reserve it for today or tomorrow with a small online fee, and pay the rest at the shop. Shop owners get a dashboard for their vehicles, prices, staff and bookings. RYDER earns from a monthly shop subscription, not from commission.
+**Every bike and scooter rental shop near you, in one app.** Compare vehicles and prices across shops, and book any vehicle from any shop by paying only its reservation fee online — the rest is paid at the shop. Each shop sets its own prices and fee. Shop owners get a dashboard for vehicles, prices, availability, staff and bookings; RYDER earns from a monthly shop subscription, not from commission.
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–2 of 9 are done (login, roles, shops, vehicles). The availability engine, which makes double bookings impossible, is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–3 of 9 are done: login and roles, shops and vehicles, and the availability engine that makes double bookings impossible. Bookings and payments (Razorpay) are next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -12,8 +12,8 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit · photo upload · optional late-return rule in their own words · add or remove staff |
-| **Staff** | Log in with their own number, view the shop's vehicles (can't change prices or settings) |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit · photo upload · optional late-return rule in their own words · add or remove staff · day-by-day availability calendar · Google Maps directions link |
+| **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
 | **Everyone** | Phone + OTP login, no passwords |
 
@@ -25,7 +25,9 @@ Launching first in Vadodara, Gujarat.
 - **Money is integer paise, time is IST.** No floating-point rupees anywhere. Times are stored in UTC and shown in India time through one helper module.
 - **Pure business logic, separate from the framework.** Pricing, opening hours and permissions live in `src/server/domain/` with no Next.js imports, so a future mobile app can reuse them.
 - **Uploads are checked by content, not by file name.** Photos are identified by their first bytes (JPG/PNG/WebP only), size-limited, resized in the browser, and stored under random keys that can't be used for path tricks.
-- **Coming next:** a PostgreSQL exclusion constraint (`btree_gist` over time ranges) so two bookings for the same vehicle can never overlap, tested with 20 parallel booking attempts that must produce exactly one hold.
+- **Double bookings are impossible at the database level.** Bookings and shop blocks share one occupancy table guarded by a PostgreSQL exclusion constraint (`btree_gist`, `EXCLUDE USING gist (vehicle_id WITH =, occupied_range WITH &&)`). A test fires 20 parallel booking attempts for the same slot and requires exactly one to succeed.
+- **5-minute checkout holds without background jobs.** A hold only counts while `now < hold_expires_at`; the next booking attempt for that vehicle expires stale holds in the same transaction, and every status change is written to an event log.
+- **Time is injected.** Tests move a fake clock to prove a hold still blocks at 4:59 and frees the slot at 5:01, and that the booking window, opening hours and the 15-minute buffer behave exactly as specified.
 
 ## Tech stack
 
@@ -34,8 +36,8 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 57 tests: unit + integration against a real PostgreSQL database
-npm run verify:roles    # 26 HTTP checks: each role can open only its own pages
+npm run test:all        # 89 tests: unit + integration against a real PostgreSQL database
+npm run verify:roles    # 29 HTTP checks: each role can open only its own pages
 ```
 
 ## How the project is organised
@@ -43,8 +45,9 @@ npm run verify:roles    # 26 HTTP checks: each role can open only its own pages
 ```
 src/
   app/                 pages and server actions (customer, /business, /admin)
-  server/domain/       business rules — pricing, opening hours, permissions (no framework code)
+  server/domain/       business rules — pricing, availability, booking states, permissions (no framework code)
   server/shops/        shop, vehicle and staff operations
+  server/availability/ holds, blocks, search and the occupancy table
   server/auth/         OTP login, sessions, the access-check helper
   server/db/           schema and migrations
   server/integrations/ SMS and photo storage, behind small interfaces

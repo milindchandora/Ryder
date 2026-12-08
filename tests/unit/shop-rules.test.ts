@@ -60,8 +60,9 @@ describe("opening hours (D-13)", () => {
 });
 
 describe("permissions (§6)", () => {
-  it("staff can only view", () => {
+  it("staff can view and manage blocks, nothing else", () => {
     expect(can("STAFF", "shop.view")).toBe(true);
+    expect(can("STAFF", "block.manage")).toBe(true);
     for (const a of ["vehicle.edit", "fee.edit", "shop.editProfile", "staff.manage", "lateCharge.edit", "acceptMode.set"] as const) {
       expect(can("STAFF", a)).toBe(false);
     }
@@ -98,5 +99,29 @@ describe("registration numbers and photo files", () => {
     expect(isValidStorageKey(`vehicles/${id}/${id}.jpg`)).toBe(true);
     expect(isValidStorageKey(`vehicles/../../etc/passwd`)).toBe(false);
     expect(isValidStorageKey(`vehicles/${id}/${id}.svg`)).toBe(false);
+  });
+});
+
+describe("Google Maps links (D-36)", () => {
+  it("accepts real Google Maps links", async () => {
+    const { normalizeMapsUrl } = await import("@/server/domain/shop/maps");
+    expect(normalizeMapsUrl("https://maps.app.goo.gl/AbC123xyz")).toBe("https://maps.app.goo.gl/AbC123xyz");
+    expect(normalizeMapsUrl("maps.app.goo.gl/AbC123xyz")).toBe("https://maps.app.goo.gl/AbC123xyz");
+    expect(normalizeMapsUrl("https://www.google.com/maps/place/Speedy+Rentals/@22.3,73.1,17z")).toMatch(/^https:\/\/www\.google\.com\/maps\/place/);
+    expect(normalizeMapsUrl("  ")).toBeNull();
+  });
+  it("refuses anything that isn't Google Maps", async () => {
+    const { normalizeMapsUrl } = await import("@/server/domain/shop/maps");
+    expect(normalizeMapsUrl("https://evil.example.com/maps")).toBe("INVALID");
+    expect(normalizeMapsUrl("https://www.google.com/search?q=x")).toBe("INVALID");
+    expect(normalizeMapsUrl("javascript:alert(1)")).toBe("INVALID");
+    expect(normalizeMapsUrl("https://maps.google.com.evil.io/x")).toBe("INVALID");
+  });
+  it("falls back to directions from the address", async () => {
+    const { directionsUrl } = await import("@/server/domain/shop/maps");
+    expect(directionsUrl({ mapsUrl: null, address: "12 RC Dutt Road", area: "Alkapuri", city: "Vadodara" })).toBe(
+      "https://www.google.com/maps/dir/?api=1&destination=12%20RC%20Dutt%20Road%2C%20Alkapuri%2C%20Vadodara",
+    );
+    expect(directionsUrl({ mapsUrl: "https://maps.app.goo.gl/x", address: "a", area: "b", city: "c" })).toBe("https://maps.app.goo.gl/x");
   });
 });

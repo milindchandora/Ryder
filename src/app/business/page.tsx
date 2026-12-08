@@ -101,6 +101,9 @@ async function SignupForm({ phone }: { phone: string }) {
           <Field label="Full address">
             <textarea name="address" required maxLength={300} rows={2} className={inputClass} />
           </Field>
+          <Field label="Google Maps link" hint="Optional. In Google Maps, open your shop → Share → Copy link, and paste it here. Customers tap it for directions.">
+            <TextInput name="mapsUrl" inputMode="url" placeholder="https://maps.app.goo.gl/..." />
+          </Field>
           <Field label="About the shop (optional)">
             <textarea name="description" maxLength={1000} rows={2} className={inputClass} />
           </Field>

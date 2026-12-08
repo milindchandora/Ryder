@@ -26,7 +26,10 @@ import {
 } from "@/server/shops/vehicles";
 import { addStaff, removeStaff } from "@/server/shops/staff";
 import { getPhotoStorage } from "@/server/integrations/storage";
-import { systemClock } from "@/lib/time";
+import { isIstDate, istDateMinuteToUtc, systemClock } from "@/lib/time";
+import { createBlock, removeBlock } from "@/server/availability/occupancy";
+import { parseHhmm } from "@/server/domain/shop/opening-hours";
+import type { BlockReason } from "@/server/db/schema";
 
 // Every action below: (1) authorizeShop — login, role, own shop, shop state; (2) validate in the service; (3) refresh.
 
@@ -50,6 +53,7 @@ function profileFromForm(fd: FormData) {
     contactPhone: str(fd, "contactPhone"),
     address: str(fd, "address"),
     area: str(fd, "area"),
+    mapsUrl: str(fd, "mapsUrl"),
     description: str(fd, "description"),
   };
 }
@@ -163,4 +167,36 @@ export async function addStaffAction(businessId: string, _prev: FormState, fd: F
 
 export async function removeStaffAction(businessId: string, userId: string): Promise<FormState> {
   return run(businessId, "staff.manage", () => removeStaff(db, businessId, userId), "Removed.");
+}
+
+// ─── Blocks (staff, owner, admin) ─────────────────────────────────────────────
+
+function istMoment(date: string, time: string): Date | null {
+  const minute = parseHhmm(time);
+  return isIstDate(date) && minute !== null ? istDateMinuteToUtc(date, minute) : null;
+}
+
+export async function createBlockAction(businessId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const auth = await authorizeShop(businessId, "block.manage");
+  if (!auth.ok) return { error: auth.error };
+  const start = istMoment(str(fd, "startDate"), str(fd, "startTime"));
+  const end = istMoment(str(fd, "endDate"), str(fd, "endTime"));
+  if (!start || !end) return { error: "Enter dates and 24-hour times, e.g. 14:00." };
+  const result = await createBlock({ db, clock: systemClock }, businessId, auth.user.id, {
+    vehicleId: str(fd, "vehicleId"),
+    start,
+    end,
+    reason: str(fd, "reason") as BlockReason,
+    note: str(fd, "note"),
+  });
+  if (!result.ok) return { error: result.error };
+  redirect(`/business/${businessId}/calendar?date=${str(fd, "startDate")}`);
+}
+
+export async function removeBlockAction(businessId: string, blockId: string, date: string): Promise<FormState> {
+  const auth = await authorizeShop(businessId, "block.manage");
+  if (!auth.ok) return { error: auth.error };
+  const result = await removeBlock({ db, clock: systemClock }, businessId, auth.user.id, blockId);
+  if (!result.ok) return { error: result.error };
+  redirect(`/business/${businessId}/calendar?date=${isIstDate(date) ? date : ""}`);
 }

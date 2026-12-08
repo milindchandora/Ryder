@@ -43,6 +43,22 @@ export function toIstParts(date: Date): IstParts {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** IST weekday: 0 = Sunday … 6 = Saturday. */
+export function istWeekday(date: Date): number {
+  return shifted(date).getUTCDay();
+}
+
+/** Minutes after IST midnight (0–1439). */
+export function istMinuteOfDay(date: Date): number {
+  const s = shifted(date);
+  return s.getUTCHours() * 60 + s.getUTCMinutes();
+}
+
+/** True when the moment is on a whole quarter hour in IST (10:00, 10:15, …). */
+export function isQuarterHour(date: Date): boolean {
+  return (date.getTime() + IST_OFFSET_MS) % (15 * 60 * 1000) === 0;
+}
+
 /** The IST calendar date of a moment, e.g. `2026-12-07`. */
 export function istDateOf(date: Date): IstDate {
   const p = toIstParts(date);
@@ -67,6 +83,22 @@ export function istDateHourToUtc(istDate: IstDate, hour: number): Date {
   }
   const { y, m, d } = parseIstDate(istDate);
   return new Date(Date.UTC(y, m - 1, d, hour) - IST_OFFSET_MS);
+}
+
+/** The UTC moment for a minute of an IST calendar date (0–1440; 1440 = midnight of the next day). */
+export function istDateMinuteToUtc(istDate: IstDate, minute: number): Date {
+  if (!Number.isInteger(minute) || minute < 0 || minute > 24 * 60) throw new Error(`Minute must be 0–1440, got ${minute}`);
+  return new Date(istDateHourToUtc(istDate, 0).getTime() + minute * 60_000);
+}
+
+/** True for a real `YYYY-MM-DD` date. */
+export function isIstDate(value: string): boolean {
+  try {
+    parseIstDate(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Add whole days to an IST calendar date. */

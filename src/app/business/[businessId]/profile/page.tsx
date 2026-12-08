@@ -39,6 +39,9 @@ async function Profile({ params }: Props) {
           <Field label="Full address">
             <textarea name="address" required maxLength={300} rows={2} className={inputClass} defaultValue={shop.branch.address} />
           </Field>
+          <Field label="Google Maps link" hint="Optional. In Google Maps, open your shop → Share → Copy link, and paste it here. Customers tap it for directions.">
+            <TextInput name="mapsUrl" inputMode="url" placeholder="https://maps.app.goo.gl/..." defaultValue={shop.branch.mapsUrl ?? ""} />
+          </Field>
           <Field label="Shop phone">
             <TextInput name="contactPhone" inputMode="numeric" required defaultValue={business.contactPhone?.slice(3) ?? ""} />
           </Field>

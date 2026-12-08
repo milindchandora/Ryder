@@ -20,6 +20,9 @@ import {
   vehicles,
 } from "../src/server/db/schema";
 import { trialEndsAt } from "../src/server/domain/shop/rules";
+import { blocks } from "../src/server/db/schema";
+import { createBlock } from "../src/server/availability/occupancy";
+import { addIstDays, istDateHourToUtc, istDateOf, systemClock } from "../src/lib/time";
 import { normalizeIndianMobile } from "../src/lib/phone";
 
 function env(name: string, fallback?: string): string {
@@ -126,6 +129,19 @@ async function main() {
         .insert(businessMembers)
         .values({ businessId: shop.id, ...m })
         .onConflictDoUpdate({ target: [businessMembers.businessId, businessMembers.userId], set: { role: m.role } });
+    }
+    // A sample walk-in block tomorrow 10:00–12:00 so the calendar shows something.
+    const [anyBlock] = await db.select({ id: blocks.id }).from(blocks).where(eq(blocks.businessId, shop.id)).limit(1);
+    const [activa] = await db.select().from(vehicles).where(eq(vehicles.registrationNumber, "GJ06DM0001"));
+    if (!anyBlock && activa) {
+      const tomorrow = addIstDays(istDateOf(new Date()), 1);
+      await createBlock({ db, clock: systemClock }, shop.id, owner.id, {
+        vehicleId: activa.id,
+        start: istDateHourToUtc(tomorrow, 10),
+        end: istDateHourToUtc(tomorrow, 12),
+        reason: "WALK_IN",
+        note: "Demo walk-in customer",
+      });
     }
     console.log(`Demo shop "${shop.name}": owner ${owner.phone}, staff ${staff.phone}`);
   }

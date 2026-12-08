@@ -9,6 +9,7 @@ import { getShopDetails } from "@/server/shops/shops";
 import { listVehicles } from "@/server/shops/vehicles";
 import { listMembers } from "@/server/shops/staff";
 import { formatPaise } from "@/lib/money";
+import { directionsUrl } from "@/server/domain/shop/maps";
 
 type Props = { params: Promise<{ businessId: string }> };
 
@@ -51,7 +52,22 @@ async function Overview({ params }: Props) {
 
       <Card title="Shop" action={isOwner ? <Link href={`${base}/profile`} className="text-sm underline">Edit</Link> : undefined}>
         <dl className="space-y-1 text-sm">
-          <Row label="Address">{shop.branch.address}, {shop.branch.area}, {shop.city.name}</Row>
+          <Row label="Address">
+            {shop.branch.address}, {shop.branch.area}, {shop.city.name}
+            <a
+              href={directionsUrl({ ...shop.branch, city: shop.city.name })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-2 whitespace-nowrap underline"
+            >
+              Open in Google Maps
+            </a>
+            {!shop.branch.mapsUrl && isOwner && (
+              <span className="block text-xs text-neutral-500">
+                Tip: add your exact Google Maps link in Profile so customers find you easily.
+              </span>
+            )}
+          </Row>
           <Row label="Hours">{summarizeHours(shop.hours)}</Row>
           <Row label="Staff">{members.filter((m) => m.role === "STAFF").length}</Row>
         </dl>
