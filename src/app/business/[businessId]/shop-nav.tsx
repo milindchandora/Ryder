@@ -8,6 +8,7 @@ export function ShopNav({ businessId, ownerTools }: { businessId: string; ownerT
   const base = `/business/${businessId}`;
   const links = [
     { href: base, label: "Overview", exact: true },
+    { href: `${base}/bookings`, label: "Bookings" },
     { href: `${base}/calendar`, label: "Calendar" },
     { href: `${base}/vehicles`, label: "Vehicles" },
     ...(ownerTools

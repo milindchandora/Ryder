@@ -330,6 +330,23 @@ export const bookings = pgTable(
     bufferMin: integer("buffer_min").notNull(),
     /** Late charge % per started 15 minutes at booking time; null = the shop had it switched off. */
     lateChargePercent: integer("late_charge_percent"),
+    // MANUAL mode: the shop must answer before this (D-16).
+    acceptDeadline: tsz("accept_deadline"),
+    acceptReminderSentAt: tsz("accept_reminder_sent_at"),
+    pickupReminderSentAt: tsz("pickup_reminder_sent_at"),
+    vehicleNotBackAlertSentAt: tsz("vehicle_not_back_alert_sent_at"),
+    // Pickup (§9: documents must be verified first).
+    pickedUpAt: tsz("picked_up_at"),
+    pickedUpByUserId: uuid("picked_up_by_user_id").references(() => users.id),
+    documentsVerified: boolean("documents_verified").notNull().default(false),
+    /** D-40: discount for waiting on a late previous customer, taken off the balance at pickup. */
+    waitDiscountPaise: integer("wait_discount_paise").notNull().default(0),
+    waitDiscountFromBookingId: uuid("wait_discount_from_booking_id"),
+    // Return (§10.4).
+    returnedAt: tsz("returned_at"),
+    returnedByUserId: uuid("returned_by_user_id").references(() => users.id),
+    lateChargeCalculatedPaise: integer("late_charge_calculated_paise"),
+    lateChargeCollectedPaise: integer("late_charge_collected_paise"),
     createdAt: createdAt(),
     updatedAt: tsz("updated_at").notNull().defaultNow(),
   },
@@ -339,6 +356,9 @@ export const bookings = pgTable(
     index("bookings_customer_idx").on(t.customerId, t.createdAt),
     check("bookings_range", sql`${t.startAt} < ${t.endAt}`),
     check("bookings_money", sql`${t.rentPaise} >= ${t.reservationFeePaise} AND ${t.balancePaise} = ${t.rentPaise} - ${t.reservationFeePaise}`),
+    check("bookings_wait_discount", sql`${t.waitDiscountPaise} >= 0 AND ${t.waitDiscountPaise} <= ${t.balancePaise}`),
+    check("bookings_late_collected", sql`${t.lateChargeCollectedPaise} IS NULL OR (${t.lateChargeCollectedPaise} >= 0 AND ${t.lateChargeCollectedPaise} <= ${t.lateChargeCalculatedPaise})`),
+    check("bookings_active_needs_documents", sql`${t.status} NOT IN ('ACTIVE', 'COMPLETED') OR ${t.documentsVerified}`),
   ],
 );
 
@@ -423,6 +443,87 @@ export const vehicleOccupancy = pgTable(
   ],
 );
 
+// ─── Payments, payouts, notifications (Phase 4) ───────────────────────────────
+
+/**
+ * CREATED: order made, nothing paid yet · AUTHORIZED: customer paid, money held, not captured ·
+ * CAPTURED: money taken · RELEASED: never captured — Razorpay auto-refunds it at the order's expiry (D-39) ·
+ * REFUNDED: captured, then refunded · FAILED: the attempt failed (the customer may retry on the same order).
+ */
+export const paymentStatus = pgEnum("payment_status", ["CREATED", "AUTHORIZED", "CAPTURED", "RELEASED", "REFUNDED", "FAILED"]);
+
+/** The reservation-fee payment for one booking (one Razorpay order). */
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .unique()
+      .references(() => bookings.id),
+    razorpayOrderId: text("razorpay_order_id").notNull().unique(),
+    razorpayPaymentId: text("razorpay_payment_id").unique(),
+    amountPaise: integer("amount_paise").notNull(),
+    status: paymentStatus("status").notNull().default("CREATED"),
+    capturedAt: tsz("captured_at"),
+    releasedAt: tsz("released_at"),
+    refundId: text("refund_id"),
+    refundedAt: tsz("refunded_at"),
+    createdAt: createdAt(),
+    updatedAt: tsz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("payments_amount_positive", sql`${t.amountPaise} > 0`)],
+);
+
+/** Razorpay webhook events already handled (webhooks can arrive more than once). */
+export const webhookEvents = pgTable("webhook_events", {
+  eventId: text("event_id").primaryKey(),
+  event: text("event").notNull(),
+  receivedAt: createdAt(),
+});
+
+export const transferMode = pgEnum("transfer_mode", ["SIMULATED", "ROUTE"]);
+
+/**
+ * The reservation fee passed on to the shop (D-02). SIMULATED until Razorpay Route is active (D-35).
+ * `reversedAt` is set when it is taken back for a platform refund (§10.5).
+ */
+export const shopTransfers = pgTable("shop_transfers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  bookingId: uuid("booking_id")
+    .notNull()
+    .unique()
+    .references(() => bookings.id),
+  businessId: uuid("business_id")
+    .notNull()
+    .references(() => businesses.id),
+  amountPaise: integer("amount_paise").notNull(),
+  mode: transferMode("mode").notNull(),
+  externalId: text("external_id"),
+  transferredAt: tsz("transferred_at").notNull(),
+  reversedAt: tsz("reversed_at"),
+});
+
+export const smsStatus = pgEnum("sms_status", ["PENDING", "SENT", "FAILED"]);
+
+/** SMS waiting to be sent. Written in the same transaction as the change it reports; sent afterwards (§17). */
+export const smsOutbox = pgTable(
+  "sms_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    toPhone: text("to_phone").notNull(),
+    template: text("template").notNull(),
+    body: text("body").notNull(),
+    bookingId: uuid("booking_id").references(() => bookings.id),
+    status: smsStatus("status").notNull().default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    sentAt: tsz("sent_at"),
+  },
+  (t) => [index("sms_outbox_pending_idx").on(t.status, t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Business = typeof businesses.$inferSelect;
 export type MemberRole = (typeof memberRole.enumValues)[number];
@@ -434,3 +535,4 @@ export type BusinessSettings = typeof businessSettings.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type Block = typeof blocks.$inferSelect;
 export type BlockReason = (typeof blockReason.enumValues)[number];
+export type Payment = typeof payments.$inferSelect;

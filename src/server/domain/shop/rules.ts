@@ -9,6 +9,7 @@ export type ShopRole = MemberRole | "ADMIN";
 export type ShopAction =
   | "shop.view" // see the dashboard, vehicles list, calendar
   | "block.manage" // create/remove blocks (offline bookings, maintenance)
+  | "booking.handle" // accept/decline requests, mark pickup and return
   | "shop.editProfile" // profile and opening hours
   | "vehicle.edit" // add/edit vehicles, hourly and 24-hour prices, photos
   | "fee.edit" // shop default + per-vehicle reservation fee
@@ -19,6 +20,7 @@ export type ShopAction =
 const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
   "block.manage",
+  "booking.handle",
   "shop.editProfile",
   "vehicle.edit",
   "fee.edit",
@@ -27,7 +29,7 @@ const OWNER_ACTIONS: ShopAction[] = [
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
-  STAFF: ["shop.view", "block.manage"],
+  STAFF: ["shop.view", "block.manage", "booking.handle"],
   OWNER: OWNER_ACTIONS,
   ADMIN: [...OWNER_ACTIONS, "acceptMode.set"],
 };

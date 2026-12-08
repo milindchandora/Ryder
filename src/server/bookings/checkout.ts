@@ -1,0 +1,215 @@
+/**
+ * Checkout and payment handling (§9, §10.3, §10.5).
+ * `processPayment` is the single place a Razorpay payment changes a booking. It is idempotent and is called
+ * both from the checkout success callback and from the webhook, in whichever order they arrive.
+ */
+import { and, eq } from "drizzle-orm";
+import { bookings, businessSettings, payments, users, vehicleOccupancy } from "@/server/db/schema";
+import { createHold } from "@/server/availability/occupancy";
+import { SMS } from "@/server/integrations/sms/templates";
+import {
+  loadBookingContext,
+  paymentFor,
+  queueSms,
+  reverseShopTransfer,
+  shopBookingLink,
+  transferToShop,
+  transition,
+  type BookingDeps,
+  type Outcome,
+  type Tx,
+} from "./core";
+
+function isExclusionViolation(e: unknown): boolean {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code === "23P01" || err?.cause?.code === "23P01";
+}
+
+/** Step 1 of checkout: 5-minute hold + a Razorpay order for the reservation fee. */
+export async function startCheckout(
+  deps: BookingDeps,
+  input: { customerId: string; vehicleId: string; start: Date; end: Date },
+): Promise<{ ok: true; bookingId: string } | { ok: false; error: string }> {
+  const hold = await createHold({ db: deps.db, clock: deps.clock }, input);
+  if (!hold.ok) return { ok: false, error: hold.error };
+  const [booking] = await deps.db.select().from(bookings).where(eq(bookings.id, hold.bookingId));
+
+  try {
+    const { orderId } = await deps.gateway.createOrder({
+      amountPaise: booking.reservationFeePaise,
+      receipt: booking.id,
+      notes: { bookingId: booking.id },
+    });
+    await deps.db.insert(payments).values({ bookingId: booking.id, razorpayOrderId: orderId, amountPaise: booking.reservationFeePaise });
+    return { ok: true, bookingId: booking.id };
+  } catch (e) {
+    console.error("Razorpay order failed", e);
+    await deps.db.transaction((tx) =>
+      transition(tx, booking.id, "HOLD", "EXPIRED", { now: deps.clock(), reason: "Payment could not be started" }),
+    );
+    return { ok: false, error: "Payment couldn't be started. Please try again in a moment." };
+  }
+}
+
+type Processed = "IGNORED" | "ALREADY_DONE" | "FAILED" | "RELEASED" | "PENDING_ACCEPTANCE" | "CONFIRMED" | "CAPTURE_FAILED";
+
+/**
+ * A payment was authorized (or captured): secure the slot, then
+ * MANUAL → wait for the shop (10 min) · AUTO → capture and confirm.
+ * If the hold is gone and the slot was taken, the payment is never captured and Razorpay auto-refunds it (§10.5.3).
+ */
+export async function processPayment(deps: BookingDeps, razorpayPaymentId: string): Promise<Processed> {
+  const gp = await deps.gateway.fetchPayment(razorpayPaymentId);
+  if (!gp.orderId) return "IGNORED";
+  const [known] = await deps.db.select().from(payments).where(eq(payments.razorpayOrderId, gp.orderId)).limit(1);
+  if (!known) return "IGNORED";
+
+  if (gp.status === "failed") {
+    await deps.db
+      .update(payments)
+      .set({ status: "FAILED", updatedAt: deps.clock() })
+      .where(and(eq(payments.id, known.id), eq(payments.status, "CREATED")));
+    return "FAILED";
+  }
+  if (gp.status !== "authorized" && gp.status !== "captured") return "IGNORED";
+
+  const now = deps.clock();
+  const outcome = await deps.db.transaction(async (tx): Promise<Processed | "CAPTURE"> => {
+    const [p] = await tx.select().from(payments).where(eq(payments.id, known.id)).for("update");
+    if (p.status !== "CREATED" && p.status !== "FAILED") return "ALREADY_DONE";
+    const [b] = await tx.select().from(bookings).where(eq(bookings.id, p.bookingId)).for("update");
+    const ctx = (await loadBookingContext(tx, b.id))!;
+
+    await tx.update(payments).set({ razorpayPaymentId: gp.id, status: "AUTHORIZED", updatedAt: now }).where(eq(payments.id, p.id));
+
+    const release = async (reason: string) => {
+      await tx.update(payments).set({ status: "RELEASED", releasedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
+      if (b.status === "HOLD") await transition(tx, b.id, "HOLD", "EXPIRED", { now, reason });
+      await queueSms(tx, ctx.customer.phone, "customerNotConfirmed", SMS.customerNotConfirmed.text(ctx.vehicle, b), b.id);
+      return "RELEASED" as const;
+    };
+
+    if (b.status !== "HOLD") return release("Paid after the hold ended");
+    if (gp.amountPaise !== p.amountPaise) return release("Paid amount didn't match the reservation fee");
+
+    // Secure the slot for good: the occupancy row stops expiring. If someone else took the time after the
+    // hold ran out, the database refuses (exclusion constraint) and the payment is released.
+    try {
+      await tx.transaction(async (sp) => {
+        await sp
+          .update(vehicleOccupancy)
+          .set({ isActive: true, holdExpiresAt: null })
+          .where(eq(vehicleOccupancy.bookingId, b.id));
+      });
+    } catch (e) {
+      if (isExclusionViolation(e)) return release("Paid after the hold ended; the slot was taken");
+      throw e;
+    }
+
+    if (b.acceptMode === "AUTO") return "CAPTURE";
+
+    const deadline = new Date(now.getTime() + (await acceptTimeoutMin(tx, b.businessId)) * 60_000);
+    const moved = await transition(tx, b.id, "HOLD", "PENDING_ACCEPTANCE", {
+      now,
+      actorUserId: b.customerId,
+      reason: "Reservation fee paid; waiting for the shop",
+      set: { acceptDeadline: deadline, holdExpiresAt: null },
+    });
+    const minutes = Math.round((deadline.getTime() - now.getTime()) / 60_000);
+    await queueSms(tx, ctx.shopPhone, "shopNewRequest", SMS.shopNewRequest.text(ctx.vehicle, b, shopBookingLink(deps.appUrl, b), minutes), b.id);
+    await queueSms(tx, ctx.customer.phone, "customerRequestSent", SMS.customerRequestSent.text(ctx.vehicle, b), b.id);
+    return moved ? "PENDING_ACCEPTANCE" : "ALREADY_DONE";
+  });
+
+  if (outcome !== "CAPTURE") return outcome;
+  const confirmed = await captureAndConfirm(deps, known.bookingId, "HOLD", null);
+  return confirmed.ok ? "CONFIRMED" : "CAPTURE_FAILED";
+}
+
+async function acceptTimeoutMin(tx: Tx, businessId: string) {
+  const [s] = await tx.select({ m: businessSettings.acceptTimeoutMin }).from(businessSettings).where(eq(businessSettings.businessId, businessId));
+  return s?.m ?? 10;
+}
+
+/**
+ * Capture the held payment and confirm the booking (AUTO right after payment, MANUAL when the shop accepts).
+ * Capture happens first (outside the transaction). If the booking changed meanwhile (e.g. the 10 minutes ran
+ * out), the captured money is refunded straight away.
+ */
+export async function captureAndConfirm(
+  deps: BookingDeps,
+  bookingId: string,
+  from: "HOLD" | "PENDING_ACCEPTANCE",
+  actorUserId: string | null,
+): Promise<Outcome> {
+  const p = await paymentFor(deps.db, bookingId);
+  if (!p?.razorpayPaymentId || p.status !== "AUTHORIZED") return { ok: false, error: "The payment isn't ready to be taken." };
+
+  try {
+    await deps.gateway.capture(p.razorpayPaymentId, p.amountPaise);
+  } catch (e) {
+    console.error("Capture failed", e);
+    if (from === "HOLD") {
+      // AUTO mode: couldn't take the money → don't confirm; Razorpay auto-refunds the authorization.
+      const now = deps.clock();
+      await deps.db.transaction(async (tx) => {
+        await tx.update(payments).set({ status: "RELEASED", releasedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
+        const b = await transition(tx, bookingId, "HOLD", "EXPIRED", { now, reason: "Payment capture failed" });
+        const ctx = await loadBookingContext(tx, bookingId);
+        if (b && ctx) await queueSms(tx, ctx.customer.phone, "customerNotConfirmed", SMS.customerNotConfirmed.text(ctx.vehicle, b), b.id);
+      });
+    }
+    return { ok: false, error: "The payment couldn't be taken. Please try again." };
+  }
+
+  const now = deps.clock();
+  const confirmed = await deps.db.transaction(async (tx) => {
+    const b = await transition(tx, bookingId, from, "CONFIRMED", {
+      now,
+      actorUserId,
+      reason: from === "HOLD" ? "Auto-confirmed after payment" : "Accepted by the shop",
+    });
+    if (!b) return false;
+    await tx.update(payments).set({ status: "CAPTURED", capturedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
+    await transferToShop(tx, b, now);
+    const ctx = (await loadBookingContext(tx, b.id))!;
+    await queueSms(
+      tx,
+      ctx.customer.phone,
+      "customerConfirmed",
+      SMS.customerConfirmed.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }, ctx.lateRule),
+      b.id,
+    );
+    if (from === "HOLD") {
+      await queueSms(tx, ctx.shopPhone, "shopNewConfirmed", SMS.shopNewConfirmed.text(ctx.vehicle, b, shopBookingLink(deps.appUrl, b)), b.id);
+    }
+    return true;
+  });
+
+  if (!confirmed) {
+    await refundCaptured(deps, bookingId, "Captured after the booking had already ended");
+    return { ok: false, error: "This request has already expired; the customer will be refunded." };
+  }
+  return { ok: true };
+}
+
+/** Refund a captured reservation fee in full (§10.5) and take back the shop's transfer. Idempotent. */
+export async function refundCaptured(deps: BookingDeps, bookingId: string, reason: string): Promise<void> {
+  const p = await paymentFor(deps.db, bookingId);
+  if (!p?.razorpayPaymentId || p.status !== "CAPTURED") return;
+  const { refundId } = await deps.gateway.refund(p.razorpayPaymentId, p.amountPaise, `refund_${p.id}`);
+  const now = deps.clock();
+  await deps.db.transaction(async (tx) => {
+    await tx.update(payments).set({ status: "REFUNDED", refundId, refundedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
+    await reverseShopTransfer(tx, bookingId, now);
+  });
+  console.info(`Refunded booking ${bookingId}: ${reason}`);
+}
+
+/** Customers without a name are asked for one at checkout, so the shop knows who is coming. */
+export async function saveCustomerName(deps: BookingDeps, userId: string, name: string): Promise<Outcome> {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 80) return { ok: false, error: "Enter your full name." };
+  await deps.db.update(users).set({ name: clean }).where(eq(users.id, userId));
+  return { ok: true };
+}

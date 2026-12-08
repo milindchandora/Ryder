@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 4 · Last updated: 2026-12-07
+> Version 5 · Last updated: 2026-12-09
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -52,7 +52,8 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | **Accept mode** | Per-shop setting: `MANUAL` (shop accepts/declines every request) or `AUTO` (every paid request is confirmed instantly) |
 | **Hourly price / 24-hour price** | The two prices the owner enters for each vehicle |
 | **Late return charge** | 25% of the vehicle's hourly price for every started 15 minutes late. On by default; the owner can switch it off |
-| **Buffer** | 15-minute gap kept free after each booking before the next can start |
+| **Buffer** | Optional gap kept free after each booking. **0 by default** (D-14) |
+| **Wait discount** | Money off the balance for a customer who had to wait because the previous customer returned the vehicle late (D-40) |
 | **Booking window** | Which days a customer can book: **today or tomorrow** only (IST calendar dates) |
 | **Plan** | Subscription tier, defined by maximum number of active vehicles |
 | **Trial / Grace / Locked** | A shop's account stages: 30 days free, then 10 days to pay, then locked (data kept) |
@@ -117,6 +118,9 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-35 | 2026-12-08 | **Payments start in Razorpay test mode; no GST/company needed yet.** The pilot runs on test keys; live keys and company details are added later without code changes. **Route isn't available in test mode**, so payouts to shops go through a small `ShopPayouts` interface: in test mode it records a *simulated* transfer (and reversal) in our database; the Razorpay Route version is plugged in when the live account has Route activated. |
 | D-36 | 2026-12-09 | **Every shop has "Get directions".** Owners may paste their Google Maps share link (only Google Maps links are accepted); customers tap it to open directions. Without a link, directions are built from the written address, so every shop always has one. Shown in the dashboard now, and to customers on the shop/vehicle page and in the booking confirmation (Phases 4–5). |
 | D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) and use 15-minute steps;** bookings use whole hours. With no buffer (D-14), bookings and blocks may touch end-to-start. |
+| D-38 | 2026-12-09 | **Background jobs run as one "sweeper" instead of Inngest.** Every minute it expires unpaid holds (after a 15-minute grace for late payments), times out unanswered requests, sends the 5-minute reminder, pickup reminders and "vehicle not back" alerts, and sends queued SMS. Production calls `/api/cron/tick` (protected by `CRON_SECRET`); in development it runs inside the server every 30 seconds. Each step is safe to run twice. SMS go into an outbox table in the same transaction as the change, and are sent afterwards (§17). |
+| D-39 | 2026-12-09 | **Every reservation-fee payment uses Razorpay manual capture** (MANUAL and AUTO alike) with a 30-minute capture window. AUTO captures straight after payment; MANUAL captures when the shop accepts. A payment we never capture (declined, timed out, paid after the slot was taken) is **auto-refunded by Razorpay** when the window ends; we record it as `RELEASED`. A captured fee that must be returned is refunded through the Refunds API (`REFUNDED`). Answers §15's "before building payments" question 2; question 1 (UPI with manual capture) is checked in the test account. |
+| D-40 | 2026-12-09 | **Wait discount.** If a customer returns a vehicle late and the next customer had to wait, the next customer gets **the same rate per *full* 15 minutes waited**, taken off the balance at pickup. It is capped at the late charge the shop actually collected from the late customer (minus discounts already given from it) and at the balance due. Because the late customer pays per *started* 15 minutes and the waiting customer gets back per *full* 15 minutes, the shop never pays out more than it collected. Shown to staff at pickup and to the customer on their booking. |
 
 ---
 
@@ -301,6 +305,7 @@ late_charge  = quarters × round(hourly_price × late_charge_percent / 100)     
 - When staff mark a return, RYDER shows the **calculated late charge**; it is collected at the shop with the balance and saved on the booking for records and PDF exports.
 - No buffer between bookings (D-14), so a late return can delay the next customer: the shop gets an alert (§9) when a vehicle is still out at its next pickup time.
 - When off, nothing about late charges is shown.
+- **Wait discount (D-40):** the next customer, if they waited, gets `floor(wait_minutes / 15) × the late booking's per-quarter charge` off their balance, capped at what was collected and at the balance. *Example:* returned 40 min late → late customer pays ₹45 (3 started quarters); the next customer waited 40 min → gets ₹30 (2 full quarters).
 
 ### 10.5 Refunds that are already decided
 1. Shop **declines** → authorization released (customer not charged).
@@ -377,7 +382,7 @@ Any day  Shop subscribes → ACTIVE, everything restored
 | UI | **Tailwind CSS + shadcn/ui** |
 | Database | **PostgreSQL**, India region (Neon or Supabase, Mumbai). *Not MongoDB:* Postgres can block overlapping bookings inside the database |
 | ORM | **Drizzle ORM** + SQL migrations |
-| Background jobs | **Inngest** (or pg-boss if self-hosted): hold expiry, 10-min response timeout, reminders, subscription stages, lock refunds, PDFs |
+| Background jobs | **Sweeper + cron** (D-38): hold expiry, 10-min response timeout, reminders, alerts, SMS outbox; later subscription stages, lock refunds, PDFs |
 | Auth | Phone + SMS OTP with our own database sessions (D-28) |
 | SMS | **MSG91** (DLT-ready), behind one wrapper |
 | Payments | **Razorpay**: manual capture (`MANUAL` mode), **Route** (fee → shop, transfer reversal on lock), **Subscriptions** (plans) |

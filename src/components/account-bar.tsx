@@ -16,6 +16,7 @@ export async function AccountBar() {
   const memberships = await getMemberships(user.id);
   return (
     <div className="flex items-center gap-4 text-sm">
+      <Link href="/bookings" className="underline">My bookings</Link>
       {memberships.length > 0 ? (
         <Link href="/business" className="underline">My shop</Link>
       ) : (

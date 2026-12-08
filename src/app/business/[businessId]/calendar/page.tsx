@@ -185,7 +185,7 @@ async function Calendar({ params, searchParams }: Props) {
                   {items
                     .filter((it) => it.vehicleId === v.id)
                     .map((it) => (
-                      <Segment key={it.bookingId ?? it.blockId} item={it} dayStart={dayStart} pct={pct} href={it.blockId ? `${base}?date=${date}&block=${it.blockId}` : undefined} />
+                      <Segment key={it.bookingId ?? it.blockId} item={it} dayStart={dayStart} pct={pct} href={it.blockId ? `${base}?date=${date}&block=${it.blockId}` : it.bookingStatus !== "HOLD" ? `/business/${businessId}/bookings/${it.bookingId}` : undefined} />
                     ))}
                 </div>
               </div>

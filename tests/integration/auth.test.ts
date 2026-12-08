@@ -11,7 +11,7 @@ const { db, pool } = createTestDb();
 /** Captures OTPs instead of sending SMS. */
 function captureSms() {
   const sent: { phone: string; code: string }[] = [];
-  const sms: SmsSender = { async sendOtp(phone, code) { sent.push({ phone, code }); } };
+  const sms: SmsSender = { async sendOtp(phone, code) { sent.push({ phone, code }); }, async send() {} };
   return { sms, sent, last: () => sent[sent.length - 1].code };
 }
 

@@ -7,12 +7,17 @@ import "server-only";
  */
 export interface SmsSender {
   sendOtp(phone: string, code: string): Promise<void>;
+  /** Any other message (templates live in ./templates.ts). */
+  send(phone: string, text: string): Promise<void>;
 }
 
 /** Development only: prints the OTP to the server console instead of sending an SMS. */
 const consoleSender: SmsSender = {
   async sendOtp(phone, code) {
     console.info(`\n[DEV SMS] OTP for ${phone}: ${code}  (valid 5 minutes)\n`);
+  },
+  async send(phone, text) {
+    console.info(`\n[DEV SMS] to ${phone}: ${text}\n`);
   },
 };
 

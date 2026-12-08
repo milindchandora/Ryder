@@ -10,6 +10,7 @@ import { listVehicles } from "@/server/shops/vehicles";
 import { listMembers } from "@/server/shops/staff";
 import { formatPaise } from "@/lib/money";
 import { directionsUrl } from "@/server/domain/shop/maps";
+import { countPendingRequests } from "@/server/bookings/queries";
 
 type Props = { params: Promise<{ businessId: string }> };
 
@@ -24,10 +25,11 @@ export default function ShopOverviewPage({ params }: Props) {
 async function Overview({ params }: Props) {
   const { businessId } = await params;
   const { role } = await requireShopAccess(businessId);
-  const [shop, vehicleRows, members] = await Promise.all([
+  const [shop, vehicleRows, members, pending] = await Promise.all([
     getShopDetails(db, businessId),
     listVehicles(db, businessId),
     listMembers(db, businessId),
+    countPendingRequests(db, businessId),
   ]);
   if (!shop) return <p>Shop setup is incomplete. Contact RYDER support.</p>;
 
@@ -37,6 +39,17 @@ async function Overview({ params }: Props) {
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {pending > 0 && (
+        <Link
+          href={`${base}/bookings`}
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 md:col-span-2"
+        >
+          <span className="font-semibold">
+            {pending} booking request{pending > 1 ? "s" : ""} waiting for your answer
+          </span>{" "}
+          — answer within {shop.settings.acceptTimeoutMin} minutes or the customer is refunded. Open →
+        </Link>
+      )}
       <Card title="Vehicles" action={<Link href={`${base}/vehicles`} className="text-sm underline">Open</Link>}>
         <p className="text-3xl font-semibold tabular-nums">{active}</p>
         <p className="text-sm text-neutral-600">

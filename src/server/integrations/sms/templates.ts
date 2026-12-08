@@ -1,0 +1,60 @@
+/**
+ * Every SMS RYDER sends (§13, §17: all templates in one file).
+ * Each needs a DLT template ID before live SMS — TODO(OQ-6): fill `dltId` when templates are approved.
+ * Variables are filled from data; never hardcode fees or prices.
+ */
+import { formatPaise } from "@/lib/money";
+import { formatIstDateTime, formatIstTime } from "@/lib/time";
+
+type Booking = { startAt: Date; endAt: Date; reservationFeePaise: number; balancePaise: number };
+type Vehicle = { brand: string; model: string };
+
+const when = (b: Booking) => `${formatIstDateTime(b.startAt)}–${formatIstTime(b.endAt)}`;
+const ride = (v: Vehicle) => `${v.brand} ${v.model}`;
+
+export const SMS = {
+  shopNewRequest: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking, link: string, minutes: number) =>
+      `RYDER: New booking request for ${ride(v)}, ${when(b)}. Accept or decline within ${minutes} min: ${link}`,
+  },
+  shopRequestReminder: {
+    dltId: "",
+    text: (v: Vehicle, link: string, minutesLeft: number) =>
+      `RYDER: Reminder - booking request for ${ride(v)} expires in ${minutesLeft} min. Respond now: ${link}`,
+  },
+  shopMissedRequest: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking) => `RYDER: You missed a booking request for ${ride(v)}, ${when(b)}. The customer was refunded.`,
+  },
+  shopNewConfirmed: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking, link: string) => `RYDER: New confirmed booking - ${ride(v)}, ${when(b)}. Details: ${link}`,
+  },
+  shopVehicleNotBack: {
+    dltId: "",
+    text: (v: Vehicle, reg: string, b: Booking, link: string) =>
+      `RYDER: ${ride(v)} (${reg}) is not back yet and its next customer is due at ${formatIstTime(b.startAt)}. ${link}`,
+  },
+  customerRequestSent: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking) =>
+      `RYDER: Request sent for ${ride(v)}, ${when(b)}. The shop will confirm shortly. If they don't, your reservation fee is refunded.`,
+  },
+  customerConfirmed: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }, lateRule: string | null) =>
+      `RYDER: Confirmed! ${ride(v)} at ${shop.name}, ${when(b)}. Paid ${formatPaise(b.reservationFeePaise)}, pay ${formatPaise(b.balancePaise)} at the shop. ` +
+      `Bring your ID and licence. Directions: ${shop.directions}${lateRule ? `. ${lateRule}` : ""}`,
+  },
+  customerNotConfirmed: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking) =>
+      `RYDER: Your booking for ${ride(v)}, ${when(b)} was not confirmed. Your reservation fee of ${formatPaise(b.reservationFeePaise)} will be refunded.`,
+  },
+  customerPickupReminder: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }) =>
+      `RYDER: Pickup at ${formatIstTime(b.startAt)} - ${ride(v)} at ${shop.name}. Bring your ID and licence. Directions: ${shop.directions}`,
+  },
+} as const;

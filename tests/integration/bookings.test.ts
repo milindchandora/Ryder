@@ -1,0 +1,467 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import {
+  bookingEvents,
+  bookings,
+  businessSettings,
+  cities,
+  payments,
+  shopTransfers,
+  smsOutbox,
+  users,
+  vehicleOccupancy,
+  vehicleTypes,
+} from "@/server/db/schema";
+import { approveShop, registerShop } from "@/server/shops/shops";
+import { createVehicle } from "@/server/shops/vehicles";
+import { createHold } from "@/server/availability/occupancy";
+import { processPayment, startCheckout } from "@/server/bookings/checkout";
+import { acceptBooking, declineBooking, markPickup, markReturn } from "@/server/bookings/shop-actions";
+import { deliverSms, sweep } from "@/server/bookings/sweeper";
+import type { BookingDeps } from "@/server/bookings/core";
+import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
+import type { SmsSender } from "@/server/integrations/sms";
+import { istDateHourToUtc as at } from "@/lib/time";
+import { createTestDb, fakeClock, resetDb } from "./helpers";
+
+const { db, pool } = createTestDb();
+afterAll(() => pool.end());
+
+// Now: Wed 09 Dec 2026, 10:20 IST
+const NOW = "2026-12-09T04:50:00Z";
+const TODAY = "2026-12-09";
+const MIN = 60_000;
+
+/** Razorpay stand-in: orders and payments live in memory; the test decides when a customer "pays". */
+class FakeGateway implements PaymentGateway {
+  readonly keyId = "rzp_test_fake";
+  orders = new Map<string, number>();
+  payments = new Map<string, GatewayPayment>();
+  captures: string[] = [];
+  refunds: string[] = [];
+  failCapture = false;
+  private n = 0;
+
+  async createOrder(input: { amountPaise: number }) {
+    const orderId = `order_${++this.n}`;
+    this.orders.set(orderId, input.amountPaise);
+    return { orderId };
+  }
+  /** The customer completes Checkout: an authorized (not captured) payment. */
+  pay(orderId: string, status: GatewayPayment["status"] = "authorized") {
+    const id = `pay_${++this.n}`;
+    this.payments.set(id, { id, orderId, status, amountPaise: this.orders.get(orderId)! });
+    return id;
+  }
+  async fetchPayment(id: string) {
+    return this.payments.get(id)!;
+  }
+  async capture(id: string) {
+    if (this.failCapture) throw new Error("capture failed");
+    this.payments.get(id)!.status = "captured";
+    this.captures.push(id);
+  }
+  async refund(id: string) {
+    this.payments.get(id)!.status = "refunded";
+    this.refunds.push(id);
+    return { refundId: `rfnd_${id}` };
+  }
+}
+
+const sent: { to: string; text: string }[] = [];
+const sms: SmsSender = {
+  async sendOtp() {},
+  async send(to, text) {
+    sent.push({ to, text });
+  },
+};
+
+let businessId: string;
+let ownerId: string;
+let customerId: string;
+let vehicleId: string;
+let gateway: FakeGateway;
+let t: ReturnType<typeof fakeClock>;
+let deps: BookingDeps;
+
+beforeEach(async () => {
+  await resetDb(db);
+  sent.length = 0;
+  const [city] = await db.insert(cities).values({ slug: "vadodara", name: "Vadodara", state: "Gujarat", isActive: true }).returning();
+  const [type] = await db.insert(vehicleTypes).values({ slug: "scooter", name: "Scooter", isEnabled: true }).returning();
+  const [owner] = await db.insert(users).values({ phone: "+919000000401" }).returning();
+  const [customer] = await db.insert(users).values({ phone: "+919000000402", name: "Asha" }).returning();
+  ownerId = owner.id;
+  customerId = customer.id;
+  const r = await registerShop(db, owner.id, {
+    name: "Speedy",
+    contactPhone: "9000000401",
+    address: "1 Road",
+    area: "Alkapuri",
+    description: "",
+    cityId: city.id,
+    hours: [0, 1, 2, 3, 4, 5, 6].map((w) => ({ weekday: w as 0, closed: false, open: "08:00", close: "21:00" })),
+  });
+  if (!r.ok) throw new Error(r.error);
+  businessId = r.businessId;
+  await approveShop(db, businessId, new Date(NOW));
+  const v = await createVehicle(
+    db,
+    businessId,
+    {
+      vehicleTypeId: type.id,
+      brand: "Honda",
+      model: "Activa",
+      registrationNumber: "GJ06AA0101",
+      modelYear: "",
+      description: "",
+      hourlyPrice: "60",
+      dayPrice: "500",
+      reservationFee: "100",
+      minDurationHours: "2",
+      securityDeposit: "1000",
+    },
+    new Date(NOW),
+  );
+  if (!v.ok) throw new Error(v.error);
+  vehicleId = v.vehicleId;
+  gateway = new FakeGateway();
+  t = fakeClock(NOW);
+  deps = { db, clock: t.clock, gateway, appUrl: "http://test" };
+});
+
+const setMode = (mode: "MANUAL" | "AUTO") =>
+  db.update(businessSettings).set({ acceptMode: mode }).where(eq(businessSettings.businessId, businessId));
+
+const booking = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0];
+const payment = async (bookingId: string) => (await db.select().from(payments).where(eq(payments.bookingId, bookingId)))[0];
+const outbox = async (bookingId: string) => (await db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, bookingId))).map((m) => m.template);
+
+/** Hold + order, then the customer pays. Returns the booking id and Razorpay payment id. */
+async function checkoutAndPay(start = at(TODAY, 12), end = at(TODAY, 15), who = customerId) {
+  const c = await startCheckout(deps, { customerId: who, vehicleId, start, end });
+  if (!c.ok) throw new Error(c.error);
+  const p = await payment(c.bookingId);
+  const paymentId = gateway.pay(p.razorpayOrderId);
+  return { bookingId: c.bookingId, paymentId };
+}
+
+describe("checkout", () => {
+  it("creates a hold and a Razorpay order for the vehicle's reservation fee", async () => {
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    expect(c.ok).toBe(true);
+    if (!c.ok) return;
+    expect((await booking(c.bookingId)).status).toBe("HOLD");
+    const p = await payment(c.bookingId);
+    expect(p).toMatchObject({ status: "CREATED", amountPaise: 10000 });
+    expect(gateway.orders.get(p.razorpayOrderId)).toBe(10000);
+  });
+
+  it("refuses a taken slot before creating any order", async () => {
+    await checkoutAndPay();
+    const other = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 13), end: at(TODAY, 16) });
+    expect(other.ok).toBe(false);
+    expect(gateway.orders.size).toBe(1);
+  });
+});
+
+describe("MANUAL mode", () => {
+  it("payment → waiting for the shop (authorized, not captured); both sides get an SMS", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    expect(await processPayment(deps, paymentId)).toBe("PENDING_ACCEPTANCE");
+    const b = await booking(bookingId);
+    expect(b.status).toBe("PENDING_ACCEPTANCE");
+    expect(b.acceptDeadline!.toISOString()).toBe("2026-12-09T05:00:00.000Z"); // + 10 minutes
+    expect((await payment(bookingId)).status).toBe("AUTHORIZED");
+    expect(gateway.captures).toHaveLength(0);
+    expect(await outbox(bookingId)).toEqual(expect.arrayContaining(["shopNewRequest", "customerRequestSent"]));
+
+    // The slot is now held for good, even after the 5 minutes.
+    t.advance(6 * MIN);
+    const late = await createHold({ db, clock: t.clock }, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    expect(late).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
+  });
+
+  it("processing the same payment twice (callback + webhook) changes nothing the second time", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    expect(await processPayment(deps, paymentId)).toBe("ALREADY_DONE");
+    const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, bookingId));
+    expect(events.map((e) => e.toStatus)).toEqual(["HOLD", "PENDING_ACCEPTANCE"]);
+    expect(await outbox(bookingId)).toHaveLength(2);
+  });
+
+  it("shop accepts → captured, confirmed, fee passed to the shop (simulated), customer gets the confirmation", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    t.advance(3 * MIN);
+    expect(await acceptBooking(deps, businessId, bookingId, ownerId)).toEqual({ ok: true });
+    expect((await booking(bookingId)).status).toBe("CONFIRMED");
+    expect((await payment(bookingId)).status).toBe("CAPTURED");
+    expect(gateway.captures).toEqual([paymentId]);
+    const [transfer] = await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, bookingId));
+    expect(transfer).toMatchObject({ businessId, amountPaise: 10000, mode: "SIMULATED", reversedAt: null });
+
+    await deliverSms(deps, sms);
+    const confirmation = sent.find((m) => m.text.includes("Confirmed!"))!;
+    expect(confirmation.to).toBe("+919000000402");
+    expect(confirmation.text).toContain("pay ₹80 at the shop");
+    expect(confirmation.text).toContain("₹15 for every 15 minutes late");
+    expect(confirmation.text).toContain("google.com/maps");
+  });
+
+  it("shop declines → not captured, authorization released, customer told", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    expect(await declineBooking(deps, businessId, bookingId, ownerId)).toEqual({ ok: true });
+    expect((await booking(bookingId)).status).toBe("DECLINED");
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+    expect(gateway.captures).toHaveLength(0);
+    expect(await outbox(bookingId)).toContain("customerNotConfirmed");
+    // The slot is free again.
+    expect((await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) })).ok).toBe(true);
+  });
+
+  it("reminder at 5 minutes left, then no answer in 10 minutes → EXPIRED, released, both told", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+
+    t.advance(4 * MIN);
+    expect((await sweep(deps, sms)).acceptReminders).toBe(0);
+    t.advance(1 * MIN + 1000);
+    expect((await sweep(deps, sms)).acceptReminders).toBe(1);
+    expect((await sweep(deps, sms)).acceptReminders).toBe(0); // only once
+
+    t.advance(5 * MIN);
+    expect((await sweep(deps, sms)).requestsTimedOut).toBe(1);
+    expect((await booking(bookingId)).status).toBe("EXPIRED");
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+    expect(await outbox(bookingId)).toEqual(expect.arrayContaining(["shopRequestReminder", "customerNotConfirmed", "shopMissedRequest"]));
+    expect(await acceptBooking(deps, businessId, bookingId, ownerId)).toMatchObject({ ok: false });
+    expect(gateway.captures).toHaveLength(0);
+  });
+
+  it("accepting after the deadline (before the sweeper runs) is refused", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    t.advance(10 * MIN);
+    expect(await acceptBooking(deps, businessId, bookingId, ownerId)).toMatchObject({ ok: false });
+    expect(gateway.captures).toHaveLength(0);
+  });
+
+  it("another shop can't accept or decline it", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    const otherShop = "00000000-0000-0000-0000-000000000000";
+    expect(await acceptBooking(deps, otherShop, bookingId, ownerId)).toMatchObject({ ok: false });
+    expect(await declineBooking(deps, otherShop, bookingId, ownerId)).toMatchObject({ ok: false });
+    expect((await booking(bookingId)).status).toBe("PENDING_ACCEPTANCE");
+  });
+});
+
+describe("AUTO mode", () => {
+  it("payment → captured and confirmed straight away; shop gets 'new booking confirmed'", async () => {
+    await setMode("AUTO");
+    const { bookingId, paymentId } = await checkoutAndPay();
+    expect(await processPayment(deps, paymentId)).toBe("CONFIRMED");
+    expect((await booking(bookingId)).status).toBe("CONFIRMED");
+    expect((await payment(bookingId)).status).toBe("CAPTURED");
+    expect(await outbox(bookingId)).toEqual(expect.arrayContaining(["customerConfirmed", "shopNewConfirmed"]));
+  });
+
+  it("if the capture fails, the booking is not confirmed and the authorization is released", async () => {
+    await setMode("AUTO");
+    gateway.failCapture = true;
+    const { bookingId, paymentId } = await checkoutAndPay();
+    expect(await processPayment(deps, paymentId)).toBe("CAPTURE_FAILED");
+    expect((await booking(bookingId)).status).toBe("EXPIRED");
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+  });
+});
+
+describe("late payments (§10.5.3)", () => {
+  it("paid after the hold expired and someone else took the slot → released, never captured", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    t.advance(5 * MIN + 1000);
+    const [other] = await db.insert(users).values({ phone: "+919000000499" }).returning();
+    expect((await startCheckout(deps, { customerId: other.id, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) })).ok).toBe(true);
+
+    expect(await processPayment(deps, paymentId)).toBe("RELEASED");
+    expect((await booking(bookingId)).status).toBe("EXPIRED");
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+    expect(gateway.captures).toHaveLength(0);
+    expect(await outbox(bookingId)).toContain("customerNotConfirmed");
+  });
+
+  it("paid a little late but the slot is still free → the booking goes ahead", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    t.advance(6 * MIN);
+    expect(await processPayment(deps, paymentId)).toBe("PENDING_ACCEPTANCE");
+    expect((await booking(bookingId)).status).toBe("PENDING_ACCEPTANCE");
+  });
+
+  it("paid after the sweeper expired the hold → released", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    t.advance(21 * MIN);
+    expect((await sweep(deps, sms)).holdsExpired).toBe(1);
+    expect(await processPayment(deps, paymentId)).toBe("RELEASED");
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+  });
+
+  it("a failed attempt can be followed by a successful one on the same order", async () => {
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    if (!c.ok) throw new Error(c.error);
+    const orderId = (await payment(c.bookingId)).razorpayOrderId;
+    expect(await processPayment(deps, gateway.pay(orderId, "failed"))).toBe("FAILED");
+    expect(await processPayment(deps, gateway.pay(orderId))).toBe("PENDING_ACCEPTANCE");
+  });
+
+  it("unpaid holds are tidied up after the grace period, and their slot is free", async () => {
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    if (!c.ok) throw new Error(c.error);
+    t.advance(19 * MIN);
+    expect((await sweep(deps, sms)).holdsExpired).toBe(0);
+    t.advance(2 * MIN);
+    expect((await sweep(deps, sms)).holdsExpired).toBe(1);
+    const [occ] = await db.select().from(vehicleOccupancy).where(eq(vehicleOccupancy.bookingId, c.bookingId));
+    expect(occ.isActive).toBe(false);
+  });
+});
+
+/** A confirmed booking, made at NOW (10:20 IST), for the given hours today. */
+async function confirmed(startHour: number, endHour: number, who = customerId) {
+  await setMode("AUTO");
+  const { bookingId, paymentId } = await checkoutAndPay(at(TODAY, startHour), at(TODAY, endHour), who);
+  expect(await processPayment(deps, paymentId)).toBe("CONFIRMED");
+  return bookingId;
+}
+
+const setNow = (iso: string) => t.advance(new Date(iso).getTime() - t.clock().getTime());
+
+describe("pickup and return", () => {
+  it("pickup needs 'documents verified' and is allowed from 1 hour before the start", async () => {
+    const id = await confirmed(12, 15); // 12:00 IST = 06:30Z
+    expect(await markPickup(deps, businessId, id, ownerId, { documentsVerified: false })).toMatchObject({ ok: false });
+    setNow("2026-12-09T05:29:00Z"); // 10:59 IST
+    expect(await markPickup(deps, businessId, id, ownerId, { documentsVerified: true })).toMatchObject({ ok: false });
+    setNow("2026-12-09T05:30:00Z"); // 11:00 IST
+    expect(await markPickup(deps, businessId, id, ownerId, { documentsVerified: true })).toEqual({ ok: true });
+    const b = await booking(id);
+    expect(b).toMatchObject({ status: "ACTIVE", documentsVerified: true, pickedUpByUserId: ownerId, waitDiscountPaise: 0 });
+  });
+
+  it("on-time return → no late charge", async () => {
+    const id = await confirmed(12, 15);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, id, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T09:30:30Z"); // 15:00:30 IST — under a minute
+    expect(await markReturn(deps, businessId, id, ownerId, {})).toEqual({ ok: true });
+    expect(await booking(id)).toMatchObject({ status: "COMPLETED", lateChargeCalculatedPaise: 0, lateChargeCollectedPaise: 0 });
+  });
+
+  it("20 minutes late → 2 started quarters × ₹15 = ₹30; staff may record less, never more", async () => {
+    const id = await confirmed(12, 15);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, id, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T09:50:00Z"); // 15:20 IST
+    expect(await markReturn(deps, businessId, id, ownerId, { collectedPaise: 3100 })).toMatchObject({ ok: false });
+    expect(await markReturn(deps, businessId, id, ownerId, { collectedPaise: 1500 })).toEqual({ ok: true });
+    expect(await booking(id)).toMatchObject({ lateChargeCalculatedPaise: 3000, lateChargeCollectedPaise: 1500 });
+  });
+
+  it("late charge switched off → nothing charged", async () => {
+    await db.update(businessSettings).set({ lateChargeEnabled: false }).where(eq(businessSettings.businessId, businessId));
+    const id = await confirmed(12, 15);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, id, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T10:30:00Z"); // an hour late
+    await markReturn(deps, businessId, id, ownerId, {});
+    expect((await booking(id)).lateChargeCalculatedPaise).toBe(0);
+  });
+});
+
+describe("wait discount (D-40)", () => {
+  /** First customer 12–15, second 15–19 (balance ₹140); the first comes back at `returnIso`. */
+  async function lateThenNext(returnIso: string, collected?: number, nextEnd = 19) {
+    const [second] = await db.insert(users).values({ phone: "+919000000403" }).returning();
+    const first = await confirmed(12, 15);
+    const next = await confirmed(15, nextEnd, second.id);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
+    setNow(returnIso);
+    expect(await markReturn(deps, businessId, first, ownerId, { collectedPaise: collected })).toEqual({ ok: true });
+    expect(await markPickup(deps, businessId, next, ownerId, { documentsVerified: true })).toEqual({ ok: true });
+    return { first, next: await booking(next) };
+  }
+
+  it("waited 40 min: late customer pays 3 started quarters (₹45), next customer gets 2 full quarters (₹30)", async () => {
+    const { first, next } = await lateThenNext("2026-12-09T10:10:00Z"); // 15:40 IST
+    expect((await booking(first)).lateChargeCollectedPaise).toBe(4500);
+    expect(next.waitDiscountPaise).toBe(3000);
+    expect(next.waitDiscountFromBookingId).toBe(first);
+  });
+
+  it("waited under 15 minutes → no discount (the late customer still pays ₹15)", async () => {
+    const { next } = await lateThenNext("2026-12-09T09:40:00Z"); // 15:10 IST
+    expect(next.waitDiscountPaise).toBe(0);
+  });
+
+  it("never more than the shop actually collected", async () => {
+    const { next } = await lateThenNext("2026-12-09T10:10:00Z", 1000); // collected only ₹10 of ₹45
+    expect(next.waitDiscountPaise).toBe(1000);
+  });
+
+  it("never more than the balance the waiting customer owes", async () => {
+    const { next } = await lateThenNext("2026-12-09T10:10:00Z", undefined, 17); // 2 h: balance only ₹20
+    expect(next.waitDiscountPaise).toBe(2000);
+  });
+
+  it("nothing collected → no discount", async () => {
+    const { next } = await lateThenNext("2026-12-09T10:10:00Z", 0);
+    expect(next.waitDiscountPaise).toBe(0);
+  });
+});
+
+describe("reminders and alerts", () => {
+  it("pickup reminder 1 hour before, once", async () => {
+    const id = await confirmed(13, 15); // 13:00 IST = 07:30Z
+    setNow("2026-12-09T06:29:00Z");
+    expect((await sweep(deps, sms)).pickupReminders).toBe(0);
+    setNow("2026-12-09T06:30:00Z");
+    expect((await sweep(deps, sms)).pickupReminders).toBe(1);
+    expect((await sweep(deps, sms)).pickupReminders).toBe(0);
+    expect(await outbox(id)).toContain("customerPickupReminder");
+  });
+
+  it("vehicle still out when the next customer is due → the shop is alerted once", async () => {
+    const [second] = await db.insert(users).values({ phone: "+919000000404" }).returning();
+    const first = await confirmed(12, 15);
+    const next = await confirmed(15, 17, second.id);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T09:29:00Z");
+    expect((await sweep(deps, sms)).notBackAlerts).toBe(0);
+    setNow("2026-12-09T09:31:00Z");
+    expect((await sweep(deps, sms)).notBackAlerts).toBe(1);
+    expect((await sweep(deps, sms)).notBackAlerts).toBe(0);
+    expect(await outbox(next)).toContain("shopVehicleNotBack");
+  });
+
+  it("queued SMS are sent after the change; a failing send is retried, not lost", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    let fail = true;
+    const flaky: SmsSender = {
+      async sendOtp() {},
+      async send(to, text) {
+        if (fail) throw new Error("provider down");
+        sent.push({ to, text });
+      },
+    };
+    expect(await deliverSms(deps, flaky)).toBe(0);
+    fail = false;
+    expect(await deliverSms(deps, flaky)).toBe(2);
+    const rows = await db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, bookingId));
+    expect(rows.every((r) => r.status === "SENT" && r.attempts === 2)).toBe(true);
+  });
+});

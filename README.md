@@ -4,7 +4,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–3 of 9 are done: login and roles, shops and vehicles, and the availability engine that makes double bookings impossible. Bookings and payments (Razorpay) are next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–4 of 9 are built: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, and bookings with Razorpay payments (test mode). The polished customer website is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -12,9 +12,11 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit · photo upload · optional late-return rule in their own words · add or remove staff · day-by-day availability calendar · Google Maps directions link |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link |
+| **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
+| **Customers** | Search every shop for today or tomorrow · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
 | **Everyone** | Phone + OTP login, no passwords |
 
 ## Engineering highlights
@@ -27,17 +29,20 @@ Launching first in Vadodara, Gujarat.
 - **Uploads are checked by content, not by file name.** Photos are identified by their first bytes (JPG/PNG/WebP only), size-limited, resized in the browser, and stored under random keys that can't be used for path tricks.
 - **Double bookings are impossible at the database level.** Bookings and shop blocks share one occupancy table guarded by a PostgreSQL exclusion constraint (`btree_gist`, `EXCLUDE USING gist (vehicle_id WITH =, occupied_range WITH &&)`). A test fires 20 parallel booking attempts for the same slot and requires exactly one to succeed.
 - **5-minute checkout holds without background jobs.** A hold only counts while `now < hold_expires_at`; the next booking attempt for that vehicle expires stale holds in the same transaction, and every status change is written to an event log.
-- **Time is injected.** Tests move a fake clock to prove a hold still blocks at 4:59 and frees the slot at 5:01, and that the booking window, opening hours and the 15-minute buffer behave exactly as specified.
+- **Payments that can't go wrong in either order.** Every reservation fee is authorized with Razorpay *manual capture*: the money is taken only when the shop accepts (or straight away for auto-confirm shops). Payments that are never captured are refunded by Razorpay automatically. The checkout callback and the signed webhook run the same idempotent function, so a payment arriving twice, late, or after the slot was taken is handled correctly. A late payment for a slot someone else took is refused by the database constraint, not by luck.
+- **Side effects after commit.** SMS are written to an outbox table in the same transaction as the booking change and sent afterwards by a sweeper, with retries. A failed SMS never undoes a booking.
+- **Fair late returns.** A late customer pays for every *started* 15 minutes; the next customer, who waited, gets back every *full* 15 minutes — capped at what the shop actually collected, so the shop never loses money.
+- **Time is injected.** Tests move a fake clock to prove a hold still blocks at 4:59 and frees the slot at 5:01, and that the booking window, opening hours the 10-minute answer window, reminders and late charges behave exactly as specified.
 
 ## Tech stack
 
-**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · planned: Razorpay (payments), MSG91 (SMS), Cloudflare R2 (photos), Inngest (background jobs)
+**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · planned: MSG91 (SMS), Cloudflare R2 (photos)
 
 ## Tests
 
 ```bash
-npm run test:all        # 89 tests: unit + integration against a real PostgreSQL database
-npm run verify:roles    # 29 HTTP checks: each role can open only its own pages
+npm run test:all        # 135 tests: unit + integration against a real PostgreSQL database
+npm run verify:roles    # 33 HTTP checks: each role can open only its own pages
 ```
 
 ## How the project is organised
@@ -48,9 +53,10 @@ src/
   server/domain/       business rules — pricing, availability, booking states, permissions (no framework code)
   server/shops/        shop, vehicle and staff operations
   server/availability/ holds, blocks, search and the occupancy table
+  server/bookings/     checkout, payments, accept/decline, pickup/return, the background sweeper
   server/auth/         OTP login, sessions, the access-check helper
   server/db/           schema and migrations
-  server/integrations/ SMS and photo storage, behind small interfaces
+  server/integrations/ Razorpay, SMS and photo storage, behind small interfaces
   lib/                 IST time and paise money helpers
 tests/                 unit and integration tests
 RYDER_INSTRUCTIONS.md  product rules, decisions log and build plan
