@@ -139,7 +139,7 @@ export async function createHold(
           securityDepositPaise: v.securityDepositPaise,
           acceptMode: s.acceptMode,
           bufferMin: s.bufferMin,
-          lateChargeNote: s.lateChargeEnabled ? s.lateChargeNote : null,
+          lateChargePercent: s.lateChargeEnabled ? s.lateChargePercent : null,
           createdAt: now,
           updatedAt: now,
         })

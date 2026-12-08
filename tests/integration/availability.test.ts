@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { bookingEvents, bookings, businesses, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
+import { bookingEvents, bookings, businessSettings, businesses, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
 import { approveShop, registerShop } from "@/server/shops/shops";
 import { createVehicle } from "@/server/shops/vehicles";
 import { createBlock, createHold, listOccupancy, removeBlock } from "@/server/availability/occupancy";
@@ -76,7 +76,7 @@ describe("holds", () => {
     if (!r.ok) return;
     expect(r.holdExpiresAt.toISOString()).toBe("2026-12-09T04:55:00.000Z");
     const [b] = await db.select().from(bookings).where(eq(bookings.id, r.bookingId));
-    expect(b).toMatchObject({ status: "HOLD", hours: 3, rentPaise: 18000, reservationFeePaise: 10000, balancePaise: 8000, acceptMode: "MANUAL", bufferMin: 15 });
+    expect(b).toMatchObject({ status: "HOLD", hours: 3, rentPaise: 18000, reservationFeePaise: 10000, balancePaise: 8000, acceptMode: "MANUAL", bufferMin: 0 });
     const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, r.bookingId));
     expect(events).toHaveLength(1);
 
@@ -119,14 +119,19 @@ describe("holds", () => {
     expect(events.map((e) => e.toStatus)).toEqual(expect.arrayContaining(["HOLD", "EXPIRED"]));
   });
 
-  it("the 15-minute buffer keeps the next booking from starting right at the return time", async () => {
+  it("back-to-back bookings are allowed: a 12:00 return frees 12:00 (no buffer, D-14)", async () => {
     const t = fakeClock(NOW);
+    expect((await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).ok).toBe(true);
+    expect((await hold(t.clock, at(TODAY, 14), at(TODAY, 16))).ok).toBe(true);
+    expect(await hold(t.clock, at(TODAY, 13), at(TODAY, 15))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
+  });
+
+  it("if a shop is ever given a buffer, it is respected", async () => {
+    const t = fakeClock(NOW);
+    await db.update(businessSettings).set({ bufferMin: 15 }).where(eq(businessSettings.businessId, businessId));
     expect((await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).ok).toBe(true);
     expect(await hold(t.clock, at(TODAY, 14), at(TODAY, 16))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
     expect((await hold(t.clock, at(TODAY, 15), at(TODAY, 17))).ok).toBe(true);
-    // the new booking's own buffer also counts: 10–12 would run into the 12:00 pickup
-    expect(await hold(t.clock, at(TOMORROW, 10), at(TOMORROW, 12))).toMatchObject({ ok: true });
-    expect(await hold(t.clock, at(TOMORROW, 12), at(TOMORROW, 14))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
   });
 
   it("rejects requests that break the rules, on the server", async () => {
@@ -153,15 +158,17 @@ describe("blocks (offline bookings)", () => {
     expect(b.ok).toBe(true);
     expect(await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
     expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TODAY, 14), end: at(TODAY, 16) })).toHaveLength(0);
-    // touching a block is fine (blocks have no buffer): 15:00 pickup right after a block that ends 15:00
+    // touching is fine: 15:00 pickup right after a block that ends 15:00, and a block right after it
     expect((await hold(t.clock, at(TODAY, 15), at(TODAY, 17))).ok).toBe(true);
-    // the hold's buffer runs into a block that starts exactly at its return time
     expect(
       await createBlock({ db, clock: t.clock }, businessId, ownerId, { vehicleId, start: at(TODAY, 17), end: at(TODAY, 18), reason: "PHONE", note: "" }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await createBlock({ db, clock: t.clock }, businessId, ownerId, { vehicleId, start: at(TODAY, 16), end: at(TODAY, 18), reason: "PHONE", note: "" }),
     ).toMatchObject({ ok: false });
 
     const items = await listOccupancy(db, businessId, at(TODAY, 0), at(TOMORROW, 0), t.clock());
-    expect(items.map((i) => i.kind)).toEqual(["BLOCK", "BOOKING"]);
+    expect(items.map((i) => i.kind)).toEqual(["BLOCK", "BOOKING", "BLOCK"]);
 
     if (!b.ok) return;
     expect((await removeBlock({ db, clock: t.clock }, businessId, ownerId, b.blockId)).ok).toBe(true);

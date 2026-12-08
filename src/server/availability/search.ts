@@ -16,6 +16,7 @@ import {
 } from "@/server/db/schema";
 import { checkBookingRequest, occupiedUntil } from "@/server/domain/availability/rules";
 import { rentForHours } from "@/server/domain/pricing/rent";
+import { latePerQuarterPaise } from "@/server/domain/pricing/late";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 import { liveOccupancy, rangeSql } from "./occupancy";
 
@@ -33,7 +34,8 @@ export type SearchResult = {
   rentPaise: number;
   reservationFeePaise: number;
   securityDepositPaise: number;
-  lateChargeNote: string | null;
+  /** Late charge per started 15 minutes, or null if the shop has it off. */
+  latePerQuarterPaise: number | null;
 };
 
 export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery): Promise<SearchResult[]> {
@@ -108,6 +110,6 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       rentPaise: rentForHours(c.hours, c.vehicle),
       reservationFeePaise: c.vehicle.reservationFeePaise,
       securityDepositPaise: c.vehicle.securityDepositPaise,
-      lateChargeNote: c.settings.lateChargeEnabled ? c.settings.lateChargeNote : null,
+      latePerQuarterPaise: c.settings.lateChargeEnabled ? latePerQuarterPaise(c.vehicle.hourlyPricePaise, c.settings.lateChargePercent) : null,
     }));
 }

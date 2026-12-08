@@ -120,7 +120,7 @@ export async function setDefaultFeeAction(businessId: string, _prev: FormState, 
 
 export async function setLateChargeAction(businessId: string, _prev: FormState, fd: FormData) {
   return run(businessId, "lateCharge.edit", () =>
-    setLateCharge(db, businessId, fd.get("enabled") === "on", str(fd, "note")),
+    setLateCharge(db, businessId, fd.get("enabled") === "on"),
   );
 }
 

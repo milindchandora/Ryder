@@ -82,7 +82,7 @@ async function Overview({ params }: Props) {
           </Row>
           <Row label="Default reservation fee">{formatPaise(shop.settings.defaultReservationFeePaise)}</Row>
           <Row label="Late return charge">
-            {shop.settings.lateChargeEnabled ? shop.settings.lateChargeNote : "Off"}
+            {shop.settings.lateChargeEnabled ? `${shop.settings.lateChargePercent}% of the hourly price per started 15 min` : "Off"}
           </Row>
         </dl>
         <p className="text-xs text-neutral-500">The request mode is set by RYDER — ask us to change it.</p>

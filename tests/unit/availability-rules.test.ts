@@ -21,7 +21,8 @@ describe("range overlap (§8.1–8.3)", () => {
   it("touching ranges are allowed (end is excluded)", () => expect(rangesOverlap(a, b, b, c)).toBe(false));
   it("a contained range conflicts", () => expect(rangesOverlap(a, e, b, c)).toBe(true));
   it("a containing range conflicts", () => expect(rangesOverlap(b, c, a, e)).toBe(true));
-  it("the 15-minute buffer extends a booking (§8.7 example)", () => {
+  it("a buffer, if a shop has one, extends a booking; with none, ranges just touch", () => {
+    expect(occupiedUntil(at(TODAY, 12), 0).toISOString()).toBe(at(TODAY, 12).toISOString());
     const end = at(TODAY, 20);
     const busyUntil = occupiedUntil(end, 15);
     expect(busyUntil.toISOString()).toBe(new Date(end.getTime() + 15 * 60_000).toISOString());

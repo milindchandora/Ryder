@@ -51,7 +51,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | **Security deposit** | Shown on the listing; collected and returned offline by the shop |
 | **Accept mode** | Per-shop setting: `MANUAL` (shop accepts/declines every request) or `AUTO` (every paid request is confirmed instantly) |
 | **Hourly price / 24-hour price** | The two prices the owner enters for each vehicle |
-| **Late return charge** | Optional, owner-defined charge for late returns. Off by default |
+| **Late return charge** | 25% of the vehicle's hourly price for every started 15 minutes late. On by default; the owner can switch it off |
 | **Buffer** | 15-minute gap kept free after each booking before the next can start |
 | **Booking window** | Which days a customer can book: **today or tomorrow** only (IST calendar dates) |
 | **Plan** | Subscription tier, defined by maximum number of active vehicles |
@@ -72,7 +72,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-06 | **Rent can never be lower than the reservation fee.** The system blocks saving vehicle prices or fees that would allow it (see §10.3). |
 | D-07 | Balance and security deposit are paid **directly to the shop at pickup** (offline). |
 | D-08 | **Owners set each vehicle's pricing** with two prices in 24-hour format: an **hourly price** and a **24-hour price**. Long rentals use the formula in §10.2. |
-| D-09 | **Late return charge is optional and owner-controlled.** Off by default. RYDER does **not** calculate late fees automatically in the MVP (see §10.4). |
+| D-09 | **Late return charge (changed 2026-12-09):** for every **started 15 minutes** after the scheduled return, the customer pays **25% of the vehicle's hourly price** (e.g. ₹60/h → ₹15 per 15 min; 1–15 min late = ₹15, 16–30 = ₹30). **On by default; the owner can switch it off.** RYDER calculates it when staff mark the return; it's collected at the shop. The % is a shop setting (default 25), copied onto each booking (§10.4). |
 
 ### Booking
 | ID | Decision |
@@ -81,7 +81,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-11 | Customers book with a **start date-time and end date-time**, in **whole hours only** (10:00, 11:00…). Rent is always a whole number of hours. |
 | D-12 | **Booking window: same day or the next day only.** The pickup date must be today or tomorrow (IST). The rental itself may last longer. |
 | D-13 | Pickup and return times must be **inside the shop's opening hours**, which the owner enters in **24-hour format** (e.g. 08:00–21:00). |
-| D-14 | **Buffer time = 15 minutes** after every booking. |
+| D-14 | **No buffer between bookings** (changed 2026-12-09, was 15 min): a vehicle returned at 12:00 can be booked from 12:00. The buffer stays a per-shop setting (default 0) in case it is ever needed. |
 | D-15 | **Accept mode is chosen per shop** by admin after asking the owner: `MANUAL` or `AUTO`. Default: `MANUAL`. |
 | D-16 | In `MANUAL` mode the shop has **10 minutes** to accept or decline. No response → request expires and the customer is refunded. |
 | D-17 | **Cancellation policy will be added later.** Only the refund cases in §10.5 exist now. |
@@ -116,7 +116,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-34 | 2026-12-08 | **Vehicle photos:** up to 6 per vehicle, JPG/PNG/WebP checked by file content, max 5 MB (the browser shrinks photos to 1600 px first). Stored in a local folder in development; Cloudflare R2 must be configured before Phase 8. Registration numbers are unique across RYDER. |
 | D-35 | 2026-12-08 | **Payments start in Razorpay test mode; no GST/company needed yet.** The pilot runs on test keys; live keys and company details are added later without code changes. **Route isn't available in test mode**, so payouts to shops go through a small `ShopPayouts` interface: in test mode it records a *simulated* transfer (and reversal) in our database; the Razorpay Route version is plugged in when the live account has Route activated. |
 | D-36 | 2026-12-09 | **Every shop has "Get directions".** Owners may paste their Google Maps share link (only Google Maps links are accepted); customers tap it to open directions. Without a link, directions are built from the written address, so every shop always has one. Shown in the dashboard now, and to customers on the shop/vehicle page and in the booking confirmation (Phases 4–5). |
-| D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) with no buffer and use 15-minute steps;** bookings use whole hours plus the shop buffer. Consequence of D-11 + D-14: after a booking ending 12:00, the next online booking can start at 13:00 at the earliest. |
+| D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) and use 15-minute steps;** bookings use whole hours. With no buffer (D-14), bookings and blocks may touch end-to-start. |
 
 ---
 
@@ -139,13 +139,13 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 - Vehicle types: **bikes and scooters**
 - Bookings for today or tomorrow, in whole hours, hourly or longer
 - **Customer website:** search, results, filters, vehicle details, shop profile, OTP login, checkout, reservation-fee payment, confirmation, booking history
-- **Shop dashboard:** profile and opening hours, vehicles, prices, optional late return charge, availability calendar, blocks, bookings (accept/decline in `MANUAL` mode, pickup, return), customers, staff, subscription, PDF export, basic stats
+- **Shop dashboard:** profile and opening hours, vehicles, prices, late return charge on/off, availability calendar, blocks, bookings (accept/decline in `MANUAL` mode, pickup, return), customers, staff, subscription, PDF export, basic stats
 - **Admin panel:** shop approvals, shops with settings, vehicles, customers, bookings, subscription plans, suspend shops/vehicles, platform stats
 - Subscription billing: trial → grace → lock
 - SMS notifications
 
 ### OUT of the MVP (don't build without approval)
-Automatic late-fee calculation · cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · multiple branches UI · cars and other categories · mobile apps · delivery · GPS · loyalty/promotions/coupons · advanced analytics · email/WhatsApp/push · third-party integrations.
+cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · multiple branches UI · cars and other categories · mobile apps · delivery · GPS · loyalty/promotions/coupons · advanced analytics · email/WhatsApp/push · third-party integrations.
 
 ---
 
@@ -159,7 +159,7 @@ Automatic late-fee calculation · cancellation/refund policy beyond §10.5 · re
 | Mark pickup (with "documents verified") / return | – | ✅ | ✅ | ✅ |
 | Create / edit blocks | – | ✅ | ✅ | ✅ |
 | Add / edit vehicles, hourly and 24-hour prices | – | ❌ | ✅ | ✅ |
-| Turn late return charge on/off and set it | – | ❌ | ✅ | ✅ |
+| Turn late return charge on/off | – | ❌ | ✅ | ✅ |
 | Edit shop profile and opening hours | – | ❌ | ✅ | ✅ |
 | Invite / remove staff | – | ❌ | ✅ | ✅ |
 | Manage subscription | – | ❌ | ✅ | ✅ |
@@ -182,15 +182,15 @@ City ─< Branch >─ Business ─< BusinessMember (OWNER | STAFF) >─ User
                      ├── BusinessSettings
                      │     accept_mode (MANUAL|AUTO), default_reservation_fee_paise (10000),
                      │     opening_hours (per weekday, 24-hour format),
-                     │     late_charge_enabled (false), late_charge_note (owner's own text),
-                     │     buffer_min (15), accept_timeout_min (10), booking_window_days (2 = today + tomorrow)
+                     │     late_charge_enabled (true), late_charge_percent (25),
+                     │     buffer_min (0), accept_timeout_min (10), booking_window_days (2 = today + tomorrow)
                      └─< Subscription >─ Plan (name, max_vehicles, price_paise)
 VehicleType (bike, scooter, car…)   ← database rows, not code enums
 ```
 
 - **Vehicle fields:** type, brand, model, registration number, model year, photos, description, **hourly price**, **24-hour price**, **reservation fee**, minimum rental duration, security deposit, status, branch.
 - `Vehicle.status` = `ACTIVE | MAINTENANCE | INACTIVE`. It never means "booked". Availability is **always calculated** from bookings and blocks.
-- Each booking **stores a copy** of the prices, reservation fee, accept mode and late-charge text at the time of booking. Later changes never alter past bookings.
+- Each booking **stores a copy** of the prices, reservation fee, accept mode and late-charge % at the time of booking. Later changes never alter past bookings.
 - **Business states:** `PENDING_APPROVAL → TRIAL → ACTIVE ⇄ GRACE → LOCKED`, plus `SUSPENDED` and `REJECTED`.
 
 ---
@@ -198,7 +198,7 @@ VehicleType (bike, scooter, car…)   ← database rows, not code enums
 ## 8. Availability Rules
 
 1. A booking or block covers `[start, end)`: start included, end excluded.
-2. A booking occupies the vehicle for `[start, end + 15 min buffer)`.
+2. A booking occupies the vehicle for `[start, end + buffer)`; the buffer is 0 (D-14), so it occupies exactly `[start, end)`.
 3. Two ranges conflict if `existingStart < newEnd AND newStart < existingEnd`.
 4. Slot-occupying bookings: `HOLD`, `PENDING_ACCEPTANCE`, `CONFIRMED`, `ACTIVE`. All active blocks also occupy.
 5. A vehicle appears in search for a range only if **all** are true:
@@ -210,7 +210,7 @@ VehicleType (bike, scooter, car…)   ← database rows, not code enums
    - the range does not run past the shop's scheduled lock time (if unpaid in grace)
    - nothing conflicting occupies the range
 6. **Double bookings are blocked by the database itself** (Part B §17).
-7. *Example:* Vehicle #17 booked 16:00–20:00 → occupied 16:00–20:15. 17:00–19:00 ❌ · 20:15–22:00 ✅.
+7. *Example:* Vehicle #17 booked 16:00–20:00. 17:00–19:00 ❌ · 20:00–22:00 ✅ (back-to-back is allowed).
 
 **Offline bookings:** walk-in, phone and WhatsApp bookings must be entered as a **Block**. Creating a block must take ≤ 3 taps from the calendar.
 
@@ -241,7 +241,7 @@ VehicleType (bike, scooter, car…)   ← database rows, not code enums
 | Payment succeeds, `MANUAL` | **Shop:** "New booking request — accept/decline within 10 min: \<link\>". **Customer:** "Request sent to shop, waiting for confirmation." |
 | 5 min with no response (`MANUAL`) | **Shop:** reminder with link |
 | Payment succeeds, `AUTO` | **Shop:** "New booking confirmed: \<details\>". **Customer:** confirmation |
-| Shop accepts | **Customer:** confirmation: shop address, time, reservation fee paid, balance due, late charge note (if on) |
+| Shop accepts | **Customer:** confirmation: shop address, time, reservation fee paid, balance due, late return rule with the amount per 15 minutes (if on) |
 | Shop declines / no response in 10 min | **Customer:** "Not confirmed, your reservation fee has been refunded." **Shop** (on timeout): "You missed a request." |
 | Shop locked or suspended with future bookings | **Customer:** "Your booking was cancelled by RYDER and your reservation fee is being refunded." |
 | 1 hour before start | **Customer:** pickup reminder |
@@ -288,11 +288,18 @@ Minimum duration is enforced.
   - `AUTO` mode: payment is captured immediately.
   - Once captured, the fee is **transferred to the shop's linked account** (Razorpay Route).
 
-### 10.4 Late return charge (optional, owner-controlled)
-- **Off by default.** No automatic calculation in the MVP.
-- An owner who wants it turns it on and writes their rule in plain words, e.g. *"₹50 per extra hour after 20 minutes."*
-- When on, that text is shown on the vehicle page and in the confirmation SMS.
-- When staff mark a return, they can enter a **late charge collected** amount (optional). It's saved for records and PDF exports only. RYDER does not check it.
+### 10.4 Late return charge (on by default, owner can switch off)
+```
+late_minutes = whole minutes after the scheduled return (returning within the first minute is free)
+quarters     = ceil(late_minutes / 15)                 ← each started 15 minutes counts
+late_charge  = quarters × round(hourly_price × late_charge_percent / 100)     (default 25%)
+```
+*Example:* hourly ₹60 → ₹15 per quarter. 10 min late = ₹15 · 20 min = ₹30 · 45 min = ₹45 · 61 min = ₹75.
+- **On by default** for every shop; the owner can switch it off in Profile & settings. The % is a setting (default 25), not hardcoded.
+- The % in force is **copied onto each booking**, so later changes never affect existing bookings.
+- Customers see the rule with the vehicle's own amount ("₹15 for every 15 minutes late") on the vehicle page, at checkout and in the confirmation SMS.
+- When staff mark a return, RYDER shows the **calculated late charge**; it is collected at the shop with the balance and saved on the booking for records and PDF exports.
+- No buffer between bookings (D-14), so a late return can delay the next customer: the shop gets an alert (§9) when a vehicle is still out at its next pickup time.
 - When off, nothing about late charges is shown.
 
 ### 10.5 Refunds that are already decided
@@ -353,7 +360,7 @@ Any day  Shop subscribes → ACTIVE, everything restored
 
 **Customer:** Home → Search (city, pickup today/tomorrow + hour, return date + hour, vehicle type) → Results (filters: price, type, shop) → Vehicle details (photos, price breakdown with fee\*, deposit, min duration, late charge note if on, shop info, opening hours) → OTP login → Checkout with 5:00 countdown → Payment → "Waiting for shop" (`MANUAL`) or "Confirmed" (`AUTO`) → My bookings.
 
-**Shop dashboard:** Home (pending requests with 10-min countdown at the top; today's pickups and returns) · Bookings · Availability calendar + blocks · Vehicles (hourly + 24-hour price, reservation fee) · Customers · Staff · Profile & opening hours (24-hour format) · Late return charge (on/off + text) · Subscription · PDF export · Basic stats.
+**Shop dashboard:** Home (pending requests with 10-min countdown at the top; today's pickups and returns) · Bookings · Availability calendar + blocks · Vehicles (hourly + 24-hour price, reservation fee) · Customers · Staff · Profile & opening hours (24-hour format) · Late return charge (on/off) · Subscription · PDF export · Basic stats.
 
 **Admin:** Approvals · Shops (state, plan, accept mode) · Vehicles (view/correct fees and prices) · Customers · Bookings · Plans · Platform stats.
 
@@ -446,9 +453,9 @@ Business rules live **only** in `server/domain`, so a future mobile app can reus
 - All templates in one file with their DLT template IDs.
 
 ## 18. Required Tests
-- **Availability:** overlap, touching ranges (allowed), contained, containing; 15-min buffer; blocks; **20 parallel requests → exactly 1 hold**; hold at 4:59 still blocks, at 5:01 frees; pickup after tomorrow (IST) rejected; pickup in the past rejected; non-whole-hour times rejected; outside opening hours rejected; slot past lock time rejected.
+- **Availability:** overlap, touching ranges (allowed), contained, containing; back-to-back bookings (no buffer); blocks; **20 parallel requests → exactly 1 hold**; hold at 4:59 still blocks, at 5:01 frees; pickup after tomorrow (IST) rejected; pickup in the past rejected; non-whole-hour times rejected; outside opening hours rejected; slot past lock time rejected.
 - **Lifecycle:** every allowed and forbidden transition; `MANUAL` accept / decline / 10-min timeout; `AUTO` confirms instantly; late webhook after hold expiry → refund; lock with future bookings → cancel + refund + transfer reversal.
-- **Pricing:** the §10.2 examples (3 h, 10 h cap, 26 h); minimum duration; per-vehicle reservation fee; vehicle save rejected when minimum rent < fee.
+- **Pricing:** the §10.2 examples (3 h, 10 h cap, 26 h); late charge per started 15 minutes (§10.4 examples); minimum duration; per-vehicle reservation fee; vehicle save rejected when minimum rent < fee.
 - **Subscriptions:** trial → grace → locked on the correct IST days; locked shop can export PDF but nothing else; resubscribe restores; vehicle limit per plan (10/25/50).
 - **Permissions:** staff can't do owner actions (including fees); owners can't change accept mode; no access across shops.
 

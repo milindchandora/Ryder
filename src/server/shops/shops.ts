@@ -168,14 +168,11 @@ export async function setDefaultReservationFee(db: Db, businessId: string, feeRu
   return { ok: true };
 }
 
-/** §10.4: off by default; when on, the owner's own text is shown to customers. */
-export async function setLateCharge(db: Db, businessId: string, enabled: boolean, note: string): Promise<Result> {
-  const trimmed = note.trim();
-  if (enabled && !trimmed) return fail("Write your late return rule, e.g. “₹50 per extra hour after 20 minutes”.");
-  if (trimmed.length > 300) return fail("Keep the late return rule under 300 characters.");
+/** §10.4: the late return charge is on by default; the owner may switch it off (or back on). */
+export async function setLateCharge(db: Db, businessId: string, enabled: boolean): Promise<Result> {
   await db
     .update(businessSettings)
-    .set({ lateChargeEnabled: enabled, lateChargeNote: trimmed || null, updatedAt: new Date() })
+    .set({ lateChargeEnabled: enabled, updatedAt: new Date() })
     .where(eq(businessSettings.businessId, businessId));
   return { ok: true };
 }

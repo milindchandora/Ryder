@@ -72,16 +72,15 @@ async function Profile({ params }: Props) {
 
       <Card title="Late return charge">
         <p className="text-sm text-neutral-600">
-          Optional. If you charge for late returns, turn this on and write your rule in your own words. It is shown to
-          customers on the vehicle page and in their confirmation SMS. RYDER doesn&apos;t calculate it.
+          For every 15 minutes a customer returns late (each started 15 minutes counts), they pay{" "}
+          <strong>{s.lateChargePercent}% of the vehicle&apos;s hourly price</strong>. Example: hourly price ₹60 → ₹15 per
+          15 minutes, so 20 minutes late = ₹30. RYDER calculates it when your staff mark the return; you collect it at
+          the shop. Customers see this rule before they book.
         </p>
         <ActionForm action={setLateChargeAction.bind(null, businessId)} submitLabel="Save">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="enabled" defaultChecked={s.lateChargeEnabled} /> Charge for late returns
           </label>
-          <Field label="Your rule" hint="e.g. ₹50 per extra hour after 20 minutes">
-            <TextInput name="note" maxLength={300} defaultValue={s.lateChargeNote ?? ""} />
-          </Field>
         </ActionForm>
       </Card>
     </div>

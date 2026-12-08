@@ -81,7 +81,7 @@ describe("shop sign-up and approval (Phase 2 gate)", () => {
     const [b] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
     expect(b.status).toBe("PENDING_APPROVAL");
     const [s] = await db.select().from(businessSettings).where(eq(businessSettings.businessId, r.businessId));
-    expect(s).toMatchObject({ acceptMode: "MANUAL", defaultReservationFeePaise: 10000, lateChargeEnabled: false, bufferMin: 15, acceptTimeoutMin: 10 });
+    expect(s).toMatchObject({ acceptMode: "MANUAL", defaultReservationFeePaise: 10000, lateChargeEnabled: true, lateChargePercent: 25, bufferMin: 0, acceptTimeoutMin: 10 });
 
     expect(await approveShop(db, r.businessId, NOW)).toEqual({ ok: true });
     const [after] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
@@ -136,11 +136,13 @@ describe("vehicles and the rent ≥ fee rule (D-06)", () => {
     expect((await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB9999", vehicleTypeId: carId }), NOW)).ok).toBe(false);
   });
 
-  it("late charge text is required when turned on (§10.4)", async () => {
+  it("late return charge is on by default and the owner can switch it off (§10.4)", async () => {
     const { businessId } = await approvedShop();
-    expect((await setLateCharge(db, businessId, true, "  ")).ok).toBe(false);
-    expect((await setLateCharge(db, businessId, true, "₹50 per extra hour after 20 minutes")).ok).toBe(true);
-    expect((await setLateCharge(db, businessId, false, "")).ok).toBe(true);
+    const [before] = await db.select().from(businessSettings).where(eq(businessSettings.businessId, businessId));
+    expect(before).toMatchObject({ lateChargeEnabled: true, lateChargePercent: 25 });
+    expect((await setLateCharge(db, businessId, false)).ok).toBe(true);
+    const [after] = await db.select().from(businessSettings).where(eq(businessSettings.businessId, businessId));
+    expect(after.lateChargeEnabled).toBe(false);
   });
 });
 

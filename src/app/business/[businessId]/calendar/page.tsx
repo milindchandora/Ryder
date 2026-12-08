@@ -198,7 +198,7 @@ async function Calendar({ params, searchParams }: Props) {
         <Legend className="bg-sky-600">Booking</Legend>
         <Legend className="bg-amber-500">Waiting / customer paying</Legend>
         <Legend className="bg-neutral-500">Blocked by shop</Legend>
-        <Legend className="bg-sky-200">15-min buffer after a booking</Legend>
+        {items.some((it) => it.occupiedUntil > it.endAt) && <Legend className="bg-sky-200">Buffer after a booking</Legend>}
       </div>
     </div>
   );

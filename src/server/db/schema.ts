@@ -169,10 +169,12 @@ export const businessSettings = pgTable(
     acceptMode: acceptMode("accept_mode").notNull().default("MANUAL"),
     /** D-03: starting fee for new vehicles. */
     defaultReservationFeePaise: integer("default_reservation_fee_paise").notNull().default(100_00),
-    /** D-09 / §10.4: owner's own words, shown only when enabled. */
-    lateChargeEnabled: boolean("late_charge_enabled").notNull().default(false),
-    lateChargeNote: text("late_charge_note"),
-    bufferMin: integer("buffer_min").notNull().default(15),
+    /** D-09 (changed 2026-12-09): on by default; the owner can switch it off. */
+    lateChargeEnabled: boolean("late_charge_enabled").notNull().default(true),
+    /** % of the hourly price charged for each started 15 minutes late (§10.4). */
+    lateChargePercent: integer("late_charge_percent").notNull().default(25),
+    /** D-14 (changed 2026-12-09): 0 = back-to-back bookings allowed. Kept as a setting. */
+    bufferMin: integer("buffer_min").notNull().default(0),
     acceptTimeoutMin: integer("accept_timeout_min").notNull().default(10),
     /** 2 = today + tomorrow (D-12). */
     bookingWindowDays: integer("booking_window_days").notNull().default(2),
@@ -180,10 +182,7 @@ export const businessSettings = pgTable(
   },
   (t) => [
     check("settings_default_fee_positive", sql`${t.defaultReservationFeePaise} > 0`),
-    check(
-      "settings_late_note_when_enabled",
-      sql`NOT ${t.lateChargeEnabled} OR length(trim(coalesce(${t.lateChargeNote}, ''))) > 0`,
-    ),
+    check("settings_late_percent", sql`${t.lateChargePercent} BETWEEN 1 AND 100`),
     check("settings_buffer_non_negative", sql`${t.bufferMin} >= 0`),
     check("settings_timeout_positive", sql`${t.acceptTimeoutMin} > 0`),
     check("settings_window_positive", sql`${t.bookingWindowDays} > 0`),
@@ -329,7 +328,8 @@ export const bookings = pgTable(
     securityDepositPaise: integer("security_deposit_paise").notNull(),
     acceptMode: acceptMode("accept_mode").notNull(),
     bufferMin: integer("buffer_min").notNull(),
-    lateChargeNote: text("late_charge_note"),
+    /** Late charge % per started 15 minutes at booking time; null = the shop had it switched off. */
+    lateChargePercent: integer("late_charge_percent"),
     createdAt: createdAt(),
     updatedAt: tsz("updated_at").notNull().defaultNow(),
   },
