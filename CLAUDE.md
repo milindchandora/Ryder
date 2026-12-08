@@ -1,0 +1,27 @@
+@AGENTS.md
+@RYDER_INSTRUCTIONS.md
+
+# Working in this repo
+
+## Commands
+- `npm run dev` — start the app at http://localhost:3000 (dev OTPs are printed in this terminal)
+- `npm test` — unit tests · `npm run typecheck` · `npm run lint`
+- `npm run db:generate` — create a migration after changing `src/server/db/schema.ts`
+- `npm run db:migrate` — apply migrations · `npm run db:seed` — seed reference data, admin and demo shop
+- `npm run db:studio` — browse the database
+
+## Where things live
+- Business rules: `src/server/domain/` (no Next.js imports there)
+- Who-can-do-what: `src/server/auth/dal.ts` — every private page/action goes through it
+- Time (IST) and money (paise): `src/lib/time.ts`, `src/lib/money.ts`
+- Pages that read the session must render inside `<Suspense>` (Cache Components is on)
+
+## Commands (more)
+- `npm run test:integration` — tests against the real `ryder_test` database · `npm run test:all` — everything
+- `npm run verify:roles http://localhost:3100` — with the app running, checks each role sees only its own area
+
+## Progress
+- **Phase 1 — Foundation: gate passed 2026-12-07.** Remaining Phase 1 items: CI and Sentry (do when the code is pushed to GitHub).
+- **Phase 2 — Shops and vehicles: gate passed 2026-12-08** (57 tests, 26 role checks). Sign-up → admin approval → trial; profile, opening hours, default fee, late-charge text, vehicles with prices/fee/photos, staff. Shop services live in `src/server/shops/`; rules in `src/server/domain/{pricing,shop}/`.
+  - Deferred on purpose: plan vehicle limit (Phase 6), suspend shop/vehicle (needs refunds, Phase 4/6), R2 photo storage (before Phase 8).
+- **Next: Phase 3 — Availability engine** (see RYDER_INSTRUCTIONS.md Part C).

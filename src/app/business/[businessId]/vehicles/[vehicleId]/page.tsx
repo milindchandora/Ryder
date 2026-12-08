@@ -1,0 +1,119 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { ActionForm } from "@/components/action-form";
+import { Card, inputClass } from "@/components/fields";
+import { requireShopAccess } from "@/server/auth/dal";
+import { db } from "@/server/db";
+import { can, isShopEditable } from "@/server/domain/shop/rules";
+import { minimumRentPaise } from "@/server/domain/pricing/rent";
+import { getShopDetails } from "@/server/shops/shops";
+import { PHOTO_LIMITS, getVehicle, listEnabledVehicleTypes } from "@/server/shops/vehicles";
+import { photoUrl } from "@/server/integrations/storage";
+import { formatPaise } from "@/lib/money";
+import { addPhotoAction, removePhotoAction, setVehicleStatusAction, updateVehicleAction } from "@/app/business/actions";
+import { VEHICLE_STATUS_LABEL, VehicleFields } from "../vehicle-fields";
+import { PhotoUpload } from "./photo-upload";
+
+type Props = {
+  params: Promise<{ businessId: string; vehicleId: string }>;
+  searchParams: Promise<{ created?: string }>;
+};
+
+export default function VehiclePage(props: Props) {
+  return (
+    <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
+      <VehicleDetail {...props} />
+    </Suspense>
+  );
+}
+
+async function VehicleDetail({ params, searchParams }: Props) {
+  const { businessId, vehicleId } = await params;
+  const { role, business } = await requireShopAccess(businessId);
+  const [found, shop, types, { created }] = await Promise.all([
+    getVehicle(db, businessId, vehicleId),
+    getShopDetails(db, businessId),
+    listEnabledVehicleTypes(db),
+    searchParams,
+  ]);
+  if (!found || !shop) {
+    return (
+      <p>
+        Vehicle not found. <Link href={`/business/${businessId}/vehicles`} className="underline">Back to vehicles</Link>
+      </p>
+    );
+  }
+  const { vehicle: v, photos } = found;
+  const canEdit = can(role, "vehicle.edit") && isShopEditable(business.status);
+  const title = `${v.brand} ${v.model} · ${v.registrationNumber}`;
+
+  return (
+    <div className="space-y-6">
+      <Link href={`/business/${businessId}/vehicles`} className="text-sm text-neutral-600 hover:underline">
+        ← Vehicles
+      </Link>
+      {created && <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">Vehicle saved. Add a few photos so customers can see it.</p>}
+
+      <Card title="Photos">
+        {photos.length === 0 && <p className="text-sm text-neutral-600">No photos yet.</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {photos.map((p) => (
+            <figure key={p.id} className="space-y-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- local dev storage; switch to next/image with R2 */}
+              <img src={photoUrl(p.storageKey)} alt={title} className="aspect-[4/3] w-full rounded-lg object-cover" />
+              {canEdit && (
+                <ActionForm
+                  action={removePhotoAction.bind(null, businessId, p.id)}
+                  submitLabel="Remove"
+                  pendingLabel="Removing…"
+                  variant="danger"
+                  confirm="Remove this photo?"
+                />
+              )}
+            </figure>
+          ))}
+        </div>
+        {canEdit && photos.length < PHOTO_LIMITS.maxPerVehicle && (
+          <PhotoUpload action={addPhotoAction.bind(null, businessId, vehicleId)} />
+        )}
+      </Card>
+
+      {canEdit ? (
+        <>
+          <Card title="Status">
+            <ActionForm action={setVehicleStatusAction.bind(null, businessId, vehicleId)} submitLabel="Update status" className="flex flex-wrap items-center gap-3">
+              <select name="status" defaultValue={v.status} className={`${inputClass} !w-48`}>
+                {Object.entries(VEHICLE_STATUS_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </ActionForm>
+            <p className="text-xs text-neutral-500">Only active vehicles can be booked. Use Maintenance when it&apos;s in the garage.</p>
+          </Card>
+          <Card title="Details and prices">
+            <ActionForm action={updateVehicleAction.bind(null, businessId, vehicleId)} submitLabel="Save changes">
+              <VehicleFields types={types} vehicle={v} defaultFeePaise={shop.settings.defaultReservationFeePaise} />
+            </ActionForm>
+            <p className="text-xs text-neutral-500">
+              Minimum rent now: {formatPaise(minimumRentPaise(v))} for {v.minDurationHours} h. Price changes never affect
+              bookings already made.
+            </p>
+          </Card>
+        </>
+      ) : (
+        <Card title={title}>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <div>Status: {VEHICLE_STATUS_LABEL[v.status]}</div>
+            <div>Hourly: {formatPaise(v.hourlyPricePaise)}</div>
+            <div>24 hours: {formatPaise(v.dayPricePaise)}</div>
+            <div>Minimum: {v.minDurationHours} h</div>
+            <div>Reservation fee: {formatPaise(v.reservationFeePaise)}</div>
+            <div>Security deposit: {formatPaise(v.securityDepositPaise)}</div>
+          </dl>
+        </Card>
+      )}
+    </div>
+  );
+}

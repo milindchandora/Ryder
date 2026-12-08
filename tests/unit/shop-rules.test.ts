@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { minimumRentPaise, rentCoversFee, rentForHours } from "@/server/domain/pricing/rent";
+import { formatMinutes, parseDayHours, parseHhmm, summarizeHours } from "@/server/domain/shop/opening-hours";
+import { can, isShopEditable, normalizeRegistration, trialEndsAt } from "@/server/domain/shop/rules";
+import { detectImageExt, isValidStorageKey } from "@/server/integrations/storage";
+
+const prices = { hourlyPricePaise: 60_00, dayPricePaise: 500_00 };
+
+describe("rent (§10.2)", () => {
+  it("matches the worked examples", () => {
+    expect(rentForHours(3, prices)).toBe(180_00);
+    expect(rentForHours(10, prices)).toBe(500_00); // capped at the 24-hour price
+    expect(rentForHours(26, prices)).toBe(620_00);
+  });
+  it("handles exact days and rejects non-whole hours", () => {
+    expect(rentForHours(24, prices)).toBe(500_00);
+    expect(rentForHours(48, prices)).toBe(1000_00);
+    expect(() => rentForHours(0, prices)).toThrow();
+    expect(() => rentForHours(1.5, prices)).toThrow();
+  });
+  it("minimum rent uses the vehicle's minimum duration", () => {
+    expect(minimumRentPaise({ ...prices, reservationFeePaise: 100_00, minDurationHours: 2 })).toBe(120_00);
+  });
+});
+
+describe("rent ≥ reservation fee (D-06)", () => {
+  it("allows a fee covered by the minimum rent", () => {
+    expect(rentCoversFee({ ...prices, reservationFeePaise: 120_00, minDurationHours: 2 })).toBe(true);
+  });
+  it("rejects a fee above the minimum rent", () => {
+    expect(rentCoversFee({ ...prices, reservationFeePaise: 150_00, minDurationHours: 2 })).toBe(false);
+    expect(rentCoversFee({ ...prices, reservationFeePaise: 100_00, minDurationHours: 1 })).toBe(false);
+  });
+  it("rejects a 24-hour price below the fee, even with a long minimum", () => {
+    expect(rentCoversFee({ hourlyPricePaise: 60_00, dayPricePaise: 90_00, reservationFeePaise: 100_00, minDurationHours: 3 })).toBe(false);
+  });
+  it("allows per-vehicle fees that differ", () => {
+    expect(rentCoversFee({ ...prices, reservationFeePaise: 150_00, minDurationHours: 3 })).toBe(true);
+  });
+});
+
+describe("opening hours (D-13)", () => {
+  it("parses 24-hour times", () => {
+    expect(parseHhmm("08:00")).toBe(480);
+    expect(parseHhmm("8:30")).toBe(510);
+    expect(parseHhmm("24:00")).toBe(1440);
+    expect(parseHhmm("24:30")).toBeNull();
+    expect(parseHhmm("8 pm")).toBeNull();
+    expect(formatMinutes(1260)).toBe("21:00");
+  });
+  it("requires close after open", () => {
+    expect(parseDayHours("08:00", "21:00")).toEqual({ openMinute: 480, closeMinute: 1260 });
+    expect(typeof parseDayHours("21:00", "08:00")).toBe("string");
+    expect(typeof parseDayHours("09:00", "09:00")).toBe("string");
+  });
+  it("summarizes a week", () => {
+    const week = [1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d as 1, openMinute: 480, closeMinute: 1260 }));
+    expect(summarizeHours(week)).toBe("Mon–Sat 08:00–21:00 · Sun closed");
+  });
+});
+
+describe("permissions (§6)", () => {
+  it("staff can only view", () => {
+    expect(can("STAFF", "shop.view")).toBe(true);
+    for (const a of ["vehicle.edit", "fee.edit", "shop.editProfile", "staff.manage", "lateCharge.edit", "acceptMode.set"] as const) {
+      expect(can("STAFF", a)).toBe(false);
+    }
+  });
+  it("owners can't set accept mode; admin can", () => {
+    expect(can("OWNER", "fee.edit")).toBe(true);
+    expect(can("OWNER", "acceptMode.set")).toBe(false);
+    expect(can("ADMIN", "acceptMode.set")).toBe(true);
+  });
+  it("locked, suspended and rejected shops are read-only", () => {
+    expect(isShopEditable("PENDING_APPROVAL")).toBe(true);
+    expect(isShopEditable("GRACE")).toBe(true);
+    expect(isShopEditable("LOCKED")).toBe(false);
+    expect(isShopEditable("SUSPENDED")).toBe(false);
+    expect(isShopEditable("REJECTED")).toBe(false);
+  });
+  it("trial lasts 30 days from approval (D-19)", () => {
+    expect(trialEndsAt(new Date("2026-12-08T10:00:00Z")).toISOString()).toBe("2027-01-07T10:00:00.000Z");
+  });
+});
+
+describe("registration numbers and photo files", () => {
+  it("normalizes registration numbers", () => {
+    expect(normalizeRegistration("gj 06 ab-1234")).toBe("GJ06AB1234");
+    expect(normalizeRegistration("22 BH 1234 AA")).toBe("22BH1234AA");
+    expect(normalizeRegistration("hello")).toBeNull();
+    expect(normalizeRegistration("12345678")).toBeNull();
+  });
+  it("recognizes images by content and refuses odd storage keys", () => {
+    expect(detectImageExt(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("jpg");
+    expect(detectImageExt(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe("png");
+    expect(detectImageExt(new TextEncoder().encode("<svg>"))).toBeNull();
+    const id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(isValidStorageKey(`vehicles/${id}/${id}.jpg`)).toBe(true);
+    expect(isValidStorageKey(`vehicles/../../etc/passwd`)).toBe(false);
+    expect(isValidStorageKey(`vehicles/${id}/${id}.svg`)).toBe(false);
+  });
+});

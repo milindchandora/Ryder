@@ -1,0 +1,85 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { Card } from "@/components/fields";
+import { requireShopAccess } from "@/server/auth/dal";
+import { db } from "@/server/db";
+import { can } from "@/server/domain/shop/rules";
+import { summarizeHours } from "@/server/domain/shop/opening-hours";
+import { getShopDetails } from "@/server/shops/shops";
+import { listVehicles } from "@/server/shops/vehicles";
+import { listMembers } from "@/server/shops/staff";
+import { formatPaise } from "@/lib/money";
+
+type Props = { params: Promise<{ businessId: string }> };
+
+export default function ShopOverviewPage({ params }: Props) {
+  return (
+    <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
+      <Overview params={params} />
+    </Suspense>
+  );
+}
+
+async function Overview({ params }: Props) {
+  const { businessId } = await params;
+  const { role } = await requireShopAccess(businessId);
+  const [shop, vehicleRows, members] = await Promise.all([
+    getShopDetails(db, businessId),
+    listVehicles(db, businessId),
+    listMembers(db, businessId),
+  ]);
+  if (!shop) return <p>Shop setup is incomplete. Contact RYDER support.</p>;
+
+  const active = vehicleRows.filter((r) => r.vehicle.status === "ACTIVE").length;
+  const isOwner = can(role, "shop.editProfile");
+  const base = `/business/${businessId}`;
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card title="Vehicles" action={<Link href={`${base}/vehicles`} className="text-sm underline">Open</Link>}>
+        <p className="text-3xl font-semibold tabular-nums">{active}</p>
+        <p className="text-sm text-neutral-600">
+          active of {vehicleRows.length} listed
+          {vehicleRows.length === 0 && isOwner && (
+            <>
+              {" · "}
+              <Link href={`${base}/vehicles/new`} className="underline">Add your first vehicle</Link>
+            </>
+          )}
+        </p>
+      </Card>
+
+      <Card title="Shop" action={isOwner ? <Link href={`${base}/profile`} className="text-sm underline">Edit</Link> : undefined}>
+        <dl className="space-y-1 text-sm">
+          <Row label="Address">{shop.branch.address}, {shop.branch.area}, {shop.city.name}</Row>
+          <Row label="Hours">{summarizeHours(shop.hours)}</Row>
+          <Row label="Staff">{members.filter((m) => m.role === "STAFF").length}</Row>
+        </dl>
+      </Card>
+
+      <Card title="Booking settings">
+        <dl className="space-y-1 text-sm">
+          <Row label="Requests">
+            {shop.settings.acceptMode === "MANUAL"
+              ? `You accept or decline each request (within ${shop.settings.acceptTimeoutMin} min)`
+              : "Confirmed automatically"}
+          </Row>
+          <Row label="Default reservation fee">{formatPaise(shop.settings.defaultReservationFeePaise)}</Row>
+          <Row label="Late return charge">
+            {shop.settings.lateChargeEnabled ? shop.settings.lateChargeNote : "Off"}
+          </Row>
+        </dl>
+        <p className="text-xs text-neutral-500">The request mode is set by RYDER — ask us to change it.</p>
+      </Card>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-2">
+      <dt className="w-44 shrink-0 text-neutral-500">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

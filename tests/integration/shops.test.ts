@@ -1,0 +1,181 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { businesses, businessSettings, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
+import { authorizeShopAction } from "@/server/shops/access";
+import { approveShop, registerShop, rejectShop, setLateCharge, type SignupInput } from "@/server/shops/shops";
+import { createVehicle, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
+import { addStaff, removeStaff } from "@/server/shops/staff";
+import { MIN_RENT_BELOW_FEE } from "@/server/domain/pricing/rent";
+import { createTestDb, resetDb } from "./helpers";
+
+const { db, pool } = createTestDb();
+const NOW = new Date("2026-12-08T10:00:00Z");
+
+let cityId: string;
+let scooterId: string;
+let carId: string;
+
+beforeEach(async () => {
+  await resetDb(db);
+  [{ id: cityId }] = await db
+    .insert(cities)
+    .values({ slug: "vadodara", name: "Vadodara", state: "Gujarat", isActive: true })
+    .returning();
+  [{ id: scooterId }] = await db.insert(vehicleTypes).values({ slug: "scooter", name: "Scooter", isEnabled: true }).returning();
+  [{ id: carId }] = await db.insert(vehicleTypes).values({ slug: "car", name: "Car", isEnabled: false }).returning();
+});
+afterAll(() => pool.end());
+
+async function user(phone: string, isAdmin = false) {
+  const [u] = await db.insert(users).values({ phone, isAdmin }).returning();
+  return u;
+}
+
+const allWeek = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d as 0, closed: false, open: "08:00", close: "21:00" }));
+
+function signup(overrides: Partial<SignupInput> = {}): SignupInput {
+  return {
+    name: "Speedy Rentals",
+    contactPhone: "9876500001",
+    address: "12 RC Dutt Road",
+    area: "Alkapuri",
+    description: "",
+    cityId,
+    hours: allWeek,
+    ...overrides,
+  };
+}
+
+function vehicle(overrides: Partial<VehicleInput> = {}): VehicleInput {
+  return {
+    vehicleTypeId: scooterId,
+    brand: "Honda",
+    model: "Activa 6G",
+    registrationNumber: "GJ 06 AB 1234",
+    modelYear: "2023",
+    description: "",
+    hourlyPrice: "60",
+    dayPrice: "500",
+    reservationFee: "100",
+    minDurationHours: "2",
+    securityDeposit: "1000",
+    ...overrides,
+  };
+}
+
+async function approvedShop() {
+  const owner = await user("+919000000101");
+  const r = await registerShop(db, owner.id, signup());
+  if (!r.ok) throw new Error(r.error);
+  await approveShop(db, r.businessId, NOW);
+  return { owner, businessId: r.businessId };
+}
+
+describe("shop sign-up and approval (Phase 2 gate)", () => {
+  it("registers a pending shop with default settings, then approval starts a 30-day trial", async () => {
+    const owner = await user("+919000000101");
+    const r = await registerShop(db, owner.id, signup());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+
+    const [b] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
+    expect(b.status).toBe("PENDING_APPROVAL");
+    const [s] = await db.select().from(businessSettings).where(eq(businessSettings.businessId, r.businessId));
+    expect(s).toMatchObject({ acceptMode: "MANUAL", defaultReservationFeePaise: 10000, lateChargeEnabled: false, bufferMin: 15, acceptTimeoutMin: 10 });
+
+    expect(await approveShop(db, r.businessId, NOW)).toEqual({ ok: true });
+    const [after] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
+    expect(after.status).toBe("TRIAL");
+    expect(after.trialEndsAt?.toISOString()).toBe("2027-01-07T10:00:00.000Z");
+
+    // can't approve twice or reject an approved shop
+    expect((await approveShop(db, r.businessId, NOW)).ok).toBe(false);
+    expect((await rejectShop(db, r.businessId)).ok).toBe(false);
+  });
+
+  it("rejects bad sign-ups and a second shop for the same number", async () => {
+    const owner = await user("+919000000101");
+    expect((await registerShop(db, owner.id, signup({ contactPhone: "123" }))).ok).toBe(false);
+    expect((await registerShop(db, owner.id, signup({ hours: allWeek.map((d) => ({ ...d, closed: true })) }))).ok).toBe(false);
+    expect((await registerShop(db, owner.id, signup({ hours: [{ weekday: 1, closed: false, open: "21:00", close: "08:00" }] }))).ok).toBe(false);
+    expect((await registerShop(db, owner.id, signup())).ok).toBe(true);
+    expect(await registerShop(db, owner.id, signup())).toEqual({ ok: false, error: "This number is already linked to a shop." });
+  });
+});
+
+describe("vehicles and the rent ≥ fee rule (D-06)", () => {
+  it("lists a vehicle with normalized registration and paise prices", async () => {
+    const { businessId } = await approvedShop();
+    const r = await createVehicle(db, businessId, vehicle(), NOW);
+    expect(r.ok).toBe(true);
+    const [v] = await db.select().from(vehicles);
+    expect(v).toMatchObject({ registrationNumber: "GJ06AB1234", hourlyPricePaise: 6000, dayPricePaise: 50000, reservationFeePaise: 10000, securityDepositPaise: 100000, status: "ACTIVE" });
+  });
+
+  it("blocks saving when minimum rent is below the fee — in code and in the database", async () => {
+    const { businessId } = await approvedShop();
+    expect(await createVehicle(db, businessId, vehicle({ reservationFee: "150" }), NOW)).toEqual({ ok: false, error: MIN_RENT_BELOW_FEE });
+    expect(await createVehicle(db, businessId, vehicle({ dayPrice: "90", minDurationHours: "3" }), NOW)).toEqual({ ok: false, error: MIN_RENT_BELOW_FEE });
+
+    const ok = await createVehicle(db, businessId, vehicle(), NOW);
+    if (!ok.ok) throw new Error(ok.error);
+    expect(await updateVehicle(db, businessId, ok.vehicleId, vehicle({ minDurationHours: "1" }), NOW)).toEqual({ ok: false, error: MIN_RENT_BELOW_FEE });
+
+    // Database backstop: a direct write that breaks the rule is refused.
+    await expect(
+      db.update(vehicles).set({ reservationFeePaise: 500_00 }).where(eq(vehicles.id, ok.vehicleId)),
+    ).rejects.toThrow();
+    const [{ fee }] = await db.execute<{ fee: number }>(sql`select reservation_fee_paise as fee from vehicles`).then((r) => r.rows);
+    expect(fee).toBe(10000);
+  });
+
+  it("refuses duplicate registrations and disabled vehicle types", async () => {
+    const { businessId } = await approvedShop();
+    expect((await createVehicle(db, businessId, vehicle(), NOW)).ok).toBe(true);
+    expect((await createVehicle(db, businessId, vehicle({ registrationNumber: "gj06ab1234" }), NOW)).ok).toBe(false);
+    expect((await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB9999", vehicleTypeId: carId }), NOW)).ok).toBe(false);
+  });
+
+  it("late charge text is required when turned on (§10.4)", async () => {
+    const { businessId } = await approvedShop();
+    expect((await setLateCharge(db, businessId, true, "  ")).ok).toBe(false);
+    expect((await setLateCharge(db, businessId, true, "₹50 per extra hour after 20 minutes")).ok).toBe(true);
+    expect((await setLateCharge(db, businessId, false, "")).ok).toBe(true);
+  });
+});
+
+describe("permissions on the server (§6)", () => {
+  it("staff can view but not edit; strangers get nothing; admin can do everything", async () => {
+    const { owner, businessId } = await approvedShop();
+    expect((await addStaff(db, businessId, "9000000102", "Ravi")).ok).toBe(true);
+    const [staff] = await db.select().from(users).where(eq(users.phone, "+919000000102"));
+    const stranger = await user("+919000000103");
+    const admin = await user("+919000000104", true);
+
+    expect((await authorizeShopAction(db, staff, businessId, "shop.view")).ok).toBe(true);
+    for (const a of ["vehicle.edit", "fee.edit", "staff.manage", "shop.editProfile"] as const) {
+      expect(await authorizeShopAction(db, staff, businessId, a)).toEqual({ ok: false, reason: "FORBIDDEN" });
+    }
+    expect(await authorizeShopAction(db, owner, businessId, "acceptMode.set")).toEqual({ ok: false, reason: "FORBIDDEN" });
+    expect(await authorizeShopAction(db, stranger, businessId, "shop.view")).toEqual({ ok: false, reason: "NO_ACCESS" });
+    expect((await authorizeShopAction(db, admin, businessId, "acceptMode.set")).ok).toBe(true);
+
+    // removing staff takes their access away; owners can't be removed this way
+    expect((await removeStaff(db, businessId, staff.id)).ok).toBe(true);
+    expect(await authorizeShopAction(db, staff, businessId, "shop.view")).toEqual({ ok: false, reason: "NO_ACCESS" });
+    expect((await removeStaff(db, businessId, owner.id)).ok).toBe(false);
+  });
+
+  it("an owner can't touch another shop, and a locked shop is read-only", async () => {
+    const { owner, businessId } = await approvedShop();
+    const other = await user("+919000000201");
+    const r2 = await registerShop(db, other.id, signup({ name: "Other" }));
+    if (!r2.ok) throw new Error(r2.error);
+
+    expect(await authorizeShopAction(db, owner, r2.businessId, "vehicle.edit")).toEqual({ ok: false, reason: "NO_ACCESS" });
+
+    await db.update(businesses).set({ status: "LOCKED" }).where(eq(businesses.id, businessId));
+    expect(await authorizeShopAction(db, owner, businessId, "vehicle.edit")).toEqual({ ok: false, reason: "NOT_EDITABLE" });
+    expect((await authorizeShopAction(db, owner, businessId, "shop.view")).ok).toBe(true);
+  });
+});

@@ -1,0 +1,300 @@
+/**
+ * RYDER database schema.
+ * Phase 1: users, login, roles, reference data. Phase 2: shop profile, settings, opening hours, vehicles, photos.
+ * Later phases add occupancy (bookings + blocks) and subscriptions.
+ *
+ * Rules (see RYDER_INSTRUCTIONS.md):
+ * - All timestamps are `timestamptz` (stored as UTC).
+ * - All money is integer paise.
+ * - Cities, vehicle types and plans are DATA rows, never code enums.
+ */
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const tsz = (name: string) => timestamp(name, { withTimezone: true });
+
+// ─── People and login ─────────────────────────────────────────────────────────
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** E.164, e.g. +919876543210 */
+  phone: text("phone").notNull().unique(),
+  name: text("name"),
+  /** RYDER platform admin. Owner/Staff roles come from business_members. */
+  isAdmin: boolean("is_admin").notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** One OTP sent to a phone. Only a hash of the code is stored. */
+export const otpChallenges = pgTable(
+  "otp_challenges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    phone: text("phone").notNull(),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: tsz("expires_at").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    consumedAt: tsz("consumed_at"),
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("otp_challenges_phone_created_idx").on(t.phone, t.createdAt),
+    index("otp_challenges_ip_created_idx").on(t.ip, t.createdAt),
+  ],
+);
+
+/** A logged-in session. The cookie holds a random token; only its SHA-256 hash is stored. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: tsz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sessions_token_hash_idx").on(t.tokenHash), index("sessions_user_idx").on(t.userId)],
+);
+
+// ─── Reference data (rows, not code) ──────────────────────────────────────────
+
+export const cities = pgTable("cities", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  state: text("state").notNull(),
+  isActive: boolean("is_active").notNull().default(false),
+  createdAt: createdAt(),
+});
+
+export const vehicleTypes = pgTable("vehicle_types", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  isEnabled: boolean("is_enabled").notNull().default(false),
+  createdAt: createdAt(),
+});
+
+export const plans = pgTable(
+  "plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull().unique(),
+    maxVehicles: integer("max_vehicles").notNull(),
+    pricePaise: integer("price_paise").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("plans_max_vehicles_positive", sql`${t.maxVehicles} > 0`),
+    check("plans_price_non_negative", sql`${t.pricePaise} >= 0`),
+  ],
+);
+
+// ─── Businesses and roles ─────────────────────────────────────────────────────
+
+export const businessStatus = pgEnum("business_status", [
+  "PENDING_APPROVAL",
+  "TRIAL",
+  "ACTIVE",
+  "GRACE",
+  "LOCKED",
+  "SUSPENDED",
+  "REJECTED",
+]);
+
+export const businesses = pgTable("businesses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  cityId: uuid("city_id")
+    .notNull()
+    .references(() => cities.id),
+  status: businessStatus("status").notNull().default("PENDING_APPROVAL"),
+  /** Shop's public contact number, E.164. */
+  contactPhone: text("contact_phone"),
+  description: text("description"),
+  /** D-19: the trial starts at approval. */
+  approvedAt: tsz("approved_at"),
+  trialEndsAt: tsz("trial_ends_at"),
+  createdAt: createdAt(),
+});
+
+export const memberRole = pgEnum("member_role", ["OWNER", "STAFF"]);
+
+export const businessMembers = pgTable(
+  "business_members",
+  {
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: memberRole("role").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.userId] }), index("business_members_user_idx").on(t.userId)],
+);
+
+// ─── Shop setup (Phase 2) ─────────────────────────────────────────────────────
+
+export const acceptMode = pgEnum("accept_mode", ["MANUAL", "AUTO"]);
+
+/** Per-shop settings (§7). Never hardcode these values in code — read them from here. */
+export const businessSettings = pgTable(
+  "business_settings",
+  {
+    businessId: uuid("business_id")
+      .primaryKey()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    /** D-15: chosen by admin. */
+    acceptMode: acceptMode("accept_mode").notNull().default("MANUAL"),
+    /** D-03: starting fee for new vehicles. */
+    defaultReservationFeePaise: integer("default_reservation_fee_paise").notNull().default(100_00),
+    /** D-09 / §10.4: owner's own words, shown only when enabled. */
+    lateChargeEnabled: boolean("late_charge_enabled").notNull().default(false),
+    lateChargeNote: text("late_charge_note"),
+    bufferMin: integer("buffer_min").notNull().default(15),
+    acceptTimeoutMin: integer("accept_timeout_min").notNull().default(10),
+    /** 2 = today + tomorrow (D-12). */
+    bookingWindowDays: integer("booking_window_days").notNull().default(2),
+    updatedAt: tsz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("settings_default_fee_positive", sql`${t.defaultReservationFeePaise} > 0`),
+    check(
+      "settings_late_note_when_enabled",
+      sql`NOT ${t.lateChargeEnabled} OR length(trim(coalesce(${t.lateChargeNote}, ''))) > 0`,
+    ),
+    check("settings_buffer_non_negative", sql`${t.bufferMin} >= 0`),
+    check("settings_timeout_positive", sql`${t.acceptTimeoutMin} > 0`),
+    check("settings_window_positive", sql`${t.bookingWindowDays} > 0`),
+  ],
+);
+
+/** A shop location. The MVP has exactly one per shop (multi-branch UI is out of scope). */
+export const branches = pgTable(
+  "branches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    cityId: uuid("city_id")
+      .notNull()
+      .references(() => cities.id),
+    /** Street address shown to customers after booking. */
+    address: text("address").notNull(),
+    /** Neighbourhood shown in search, e.g. "Alkapuri". */
+    area: text("area").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("branches_business_idx").on(t.businessId)],
+);
+
+/** Opening hours per weekday, minutes after IST midnight (D-13). No row = closed that day. */
+export const openingHours = pgTable(
+  "opening_hours",
+  {
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    /** 0 = Sunday … 6 = Saturday */
+    weekday: integer("weekday").notNull(),
+    openMinute: integer("open_minute").notNull(),
+    closeMinute: integer("close_minute").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.weekday] }),
+    check("opening_hours_weekday", sql`${t.weekday} BETWEEN 0 AND 6`),
+    check("opening_hours_range", sql`${t.openMinute} >= 0 AND ${t.openMinute} < ${t.closeMinute} AND ${t.closeMinute} <= 1440`),
+  ],
+);
+
+export const vehicleStatus = pgEnum("vehicle_status", ["ACTIVE", "MAINTENANCE", "INACTIVE"]);
+
+export const vehicles = pgTable(
+  "vehicles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    vehicleTypeId: uuid("vehicle_type_id")
+      .notNull()
+      .references(() => vehicleTypes.id),
+    brand: text("brand").notNull(),
+    model: text("model").notNull(),
+    /** Normalized, e.g. GJ06AB1234. Unique across RYDER. */
+    registrationNumber: text("registration_number").notNull().unique(),
+    modelYear: integer("model_year"),
+    description: text("description"),
+    hourlyPricePaise: integer("hourly_price_paise").notNull(),
+    /** The "24-hour price" (D-08). */
+    dayPricePaise: integer("day_price_paise").notNull(),
+    reservationFeePaise: integer("reservation_fee_paise").notNull(),
+    minDurationHours: integer("min_duration_hours").notNull().default(1),
+    securityDepositPaise: integer("security_deposit_paise").notNull().default(0),
+    /** Never means "booked" — availability is calculated (§7). */
+    status: vehicleStatus("status").notNull().default("ACTIVE"),
+    createdAt: createdAt(),
+    updatedAt: tsz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("vehicles_business_idx").on(t.businessId),
+    check("vehicles_prices_positive", sql`${t.hourlyPricePaise} > 0 AND ${t.dayPricePaise} > 0`),
+    check("vehicles_fee_positive", sql`${t.reservationFeePaise} > 0`),
+    check("vehicles_min_duration", sql`${t.minDurationHours} >= 1`),
+    check("vehicles_deposit_non_negative", sql`${t.securityDepositPaise} >= 0`),
+    // D-06 backstop: rent for the minimum duration ≥ reservation fee (§10.2 formula, see domain/pricing/rent.ts).
+    check(
+      "vehicles_min_rent_covers_fee",
+      sql`(${t.minDurationHours} / 24)::bigint * ${t.dayPricePaise}
+          + least((${t.minDurationHours} % 24)::bigint * ${t.hourlyPricePaise}, ${t.dayPricePaise})
+          >= ${t.reservationFeePaise}`,
+    ),
+  ],
+);
+
+export const vehiclePhotos = pgTable(
+  "vehicle_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "cascade" }),
+    /** Key in photo storage, e.g. vehicles/<vehicleId>/<photoId>.jpg */
+    storageKey: text("storage_key").notNull().unique(),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("vehicle_photos_vehicle_idx").on(t.vehicleId, t.position)],
+);
+
+export type User = typeof users.$inferSelect;
+export type Business = typeof businesses.$inferSelect;
+export type MemberRole = (typeof memberRole.enumValues)[number];
+export type BusinessStatus = (typeof businessStatus.enumValues)[number];
+export type Vehicle = typeof vehicles.$inferSelect;
+export type VehicleStatus = (typeof vehicleStatus.enumValues)[number];
+export type AcceptMode = (typeof acceptMode.enumValues)[number];
+export type BusinessSettings = typeof businessSettings.$inferSelect;

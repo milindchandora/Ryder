@@ -1,0 +1,481 @@
+# RYDER — Complete Project Instructions
+
+> Version 4 · Last updated: 2026-12-07
+> This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
+> When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
+
+## How to use this file
+- **Part A** is the product: what to build and the business rules.
+- **Part B** is engineering: how to build it.
+- The **Decisions** (§3) are final. Don't change them without adding a new dated decision.
+- For **Open Questions** (§4), use the stated default and mark the code `TODO(OQ-x)`. Never invent an answer.
+- If anything is unclear or two rules seem to conflict: **stop and ask.**
+
+---
+
+# PART A — PRODUCT
+
+## 1. Vision
+
+RYDER is a vehicle rental marketplace and rental-management platform for India.
+
+- **Customers** find, compare and reserve vehicles from many independent rental shops in one place.
+- **Rental shops** manage vehicles, prices, availability, bookings, customers and staff from a dashboard.
+- **RYDER admins** approve shops, configure shop settings, manage subscriptions and oversee the platform.
+
+Launch is in **one city**, but nothing may be built only for that city. New cities, states, vehicle types and shops are added as **data**, never by changing code.
+
+### Core promise
+> If a vehicle is shown as available for a time range, the customer can trust that availability.
+
+**Priority order:** 1. Accurate availability (no double bookings) · 2. Reliable bookings · 3. Security · 4. Simple shop management · 5. Simple customer experience · 6. Scalability.
+
+---
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Business / Shop** | An independent rental company on RYDER |
+| **Branch** | A physical pickup location of a shop. MVP: exactly one per shop, but stored as its own record |
+| **Vehicle** | One physical vehicle (one registration number), treated as its own inventory item |
+| **Booking** | A customer's reservation of one vehicle from a start date-time to an end date-time |
+| **Block** | A period the shop marks a vehicle unavailable (walk-in/phone/WhatsApp booking, maintenance, etc.) |
+| **Hold** | A 5-minute temporary reservation of a slot while the customer pays |
+| **Reservation fee\*** | The amount the customer pays online to reserve. Set per vehicle by the owner (default ₹100). Goes to the shop, not to RYDER. Deducted from the total rent |
+| **Balance** | Total rent − reservation fee. Paid by the customer at the shop |
+| **Security deposit** | Shown on the listing; collected and returned offline by the shop |
+| **Accept mode** | Per-shop setting: `MANUAL` (shop accepts/declines every request) or `AUTO` (every paid request is confirmed instantly) |
+| **Hourly price / 24-hour price** | The two prices the owner enters for each vehicle |
+| **Late return charge** | Optional, owner-defined charge for late returns. Off by default |
+| **Buffer** | 15-minute gap kept free after each booking before the next can start |
+| **Booking window** | Which days a customer can book: **today or tomorrow** only (IST calendar dates) |
+| **Plan** | Subscription tier, defined by maximum number of active vehicles |
+| **Trial / Grace / Locked** | A shop's account stages: 30 days free, then 10 days to pay, then locked (data kept) |
+
+---
+
+## 3. Decisions (final)
+
+### Money and fees
+| ID | Decision |
+|---|---|
+| D-01 | RYDER charges **no commission** on bookings. Revenue comes only from shop subscriptions. |
+| D-02 | Customer pays a **reservation fee** online. 100% of it goes to the shop. RYDER keeps nothing. |
+| D-03 | The **reservation fee is set per vehicle by the shop owner** (e.g. ₹100 for a scooter, ₹150 for a premium bike). The owner also sets a shop default (starts at ₹100) that new vehicles use. Admin can view and correct it. Never hardcoded. |
+| D-04 | The reservation fee is **deducted from the total rent**. Balance at pickup = total rent − reservation fee. |
+| D-05 | Wherever the reservation fee is shown to customers, it has an **asterisk (\*)** with the footnote: *"\*Reservation fee is set by the rental shop and is deducted from your total rent."* UI text never says a fixed "₹100"; it shows the vehicle's actual amount. |
+| D-06 | **Rent can never be lower than the reservation fee.** The system blocks saving vehicle prices or fees that would allow it (see §10.3). |
+| D-07 | Balance and security deposit are paid **directly to the shop at pickup** (offline). |
+| D-08 | **Owners set each vehicle's pricing** with two prices in 24-hour format: an **hourly price** and a **24-hour price**. Long rentals use the formula in §10.2. |
+| D-09 | **Late return charge is optional and owner-controlled.** Off by default. RYDER does **not** calculate late fees automatically in the MVP (see §10.4). |
+
+### Booking
+| ID | Decision |
+|---|---|
+| D-10 | Checkout creates a **5-minute hold**. If payment isn't completed in 5 minutes, the hold expires and the slot is free. |
+| D-11 | Customers book with a **start date-time and end date-time**, in **whole hours only** (10:00, 11:00…). Rent is always a whole number of hours. |
+| D-12 | **Booking window: same day or the next day only.** The pickup date must be today or tomorrow (IST). The rental itself may last longer. |
+| D-13 | Pickup and return times must be **inside the shop's opening hours**, which the owner enters in **24-hour format** (e.g. 08:00–21:00). |
+| D-14 | **Buffer time = 15 minutes** after every booking. |
+| D-15 | **Accept mode is chosen per shop** by admin after asking the owner: `MANUAL` or `AUTO`. Default: `MANUAL`. |
+| D-16 | In `MANUAL` mode the shop has **10 minutes** to accept or decline. No response → request expires and the customer is refunded. |
+| D-17 | **Cancellation policy will be added later.** Only the refund cases in §10.5 exist now. |
+
+### Shops and subscriptions
+| ID | Decision |
+|---|---|
+| D-18 | Subscription tiers by active vehicles: **₹500/month up to 10 · ₹1,000/month up to 25 · ₹2,000/month up to 50.** Tiers are data, editable by admin. |
+| D-19 | New shops get a **30-day free trial**, starting when admin approves them. |
+| D-20 | After the trial (or a lapsed subscription): **10-day grace period**, then **locked**. Locked = listings hidden, dashboard closed except "Subscribe" and PDF export; **RYDER keeps all data**. Subscribing later restores everything. |
+| D-21 | When a shop gets locked, its **future bookings are cancelled and customers get a full refund** of the reservation fee. The money is recovered from the shop's share through Razorpay (§10.5). |
+| D-22 | **Locked shops can still export PDFs of their past records.** |
+| D-23 | Owners can **download booking details as a PDF for any date range**. |
+
+### Accounts and notifications
+| ID | Decision |
+|---|---|
+| D-24 | **Login is phone number + SMS OTP only**, for every role. Customers upload no documents; **documents are verified at the shop at pickup**. |
+| D-25 | Roles: **Customer, Owner, Staff, Admin.** |
+| D-26 | All times are **shown in IST** (Asia/Kolkata), in **24-hour format** in the shop dashboard. |
+| D-27 | **All notifications are SMS only.** |
+
+### Engineering (added during build)
+| ID | Date | Decision |
+|---|---|---|
+| D-28 | 2026-12-07 | **Login uses our own small OTP + session code instead of Better Auth.** Phone-only OTP is simple, and owning it keeps every rule (5-min expiry, 5 attempts, rate limits) visible and tested. Sessions live in the database; the cookie holds a random token and only its hash is stored. |
+| D-29 | 2026-12-07 | **Next.js 16 with Cache Components on** (the framework's future default). Every page part that reads the login cookie renders inside `<Suspense>`. Data is fresh on every request unless explicitly cached; availability and bookings must never be cached. |
+| D-30 | 2026-12-07 | **Local development uses PostgreSQL 19 installed on Windows** (`ryder` database, plus `ryder_test` for integration tests). Production database host to be chosen before Phase 8. |
+| D-31 | 2026-12-08 | **Rent ≥ fee is checked with the real formula:** rent for the minimum duration (§10.2, including the 24-hour cap) must be ≥ the fee. This also blocks a 24-hour price below the fee. Enforced in code and by a database CHECK. |
+| D-32 | 2026-12-08 | **Shop sign-up:** any logged-in number with no shop can register one (name, city, area, address, shop phone, opening hours). It starts `PENDING_APPROVAL`; the owner can add vehicles and staff before approval, but nothing is listed until approved. One shop per phone number for now. |
+| D-33 | 2026-12-08 | **Shop setup is editable in `PENDING_APPROVAL`, `TRIAL`, `ACTIVE`, `GRACE`** and read-only in `LOCKED`, `SUSPENDED`, `REJECTED`. |
+| D-34 | 2026-12-08 | **Vehicle photos:** up to 6 per vehicle, JPG/PNG/WebP checked by file content, max 5 MB (the browser shrinks photos to 1600 px first). Stored in a local folder in development; Cloudflare R2 must be configured before Phase 8. Registration numbers are unique across RYDER. |
+| D-35 | 2026-12-08 | **Payments start in Razorpay test mode; no GST/company needed yet.** The pilot runs on test keys; live keys and company details are added later without code changes. **Route isn't available in test mode**, so payouts to shops go through a small `ShopPayouts` interface: in test mode it records a *simulated* transfer (and reversal) in our database; the Razorpay Route version is plugged in when the live account has Route activated. |
+
+---
+
+## 4. Open Questions (use the default; don't invent)
+
+| ID | Question | Default until decided |
+|---|---|---|
+| OQ-1 | Subscription tiers above 50 vehicles? | Admin can add tiers; none seeded |
+| OQ-2 | **Data retention:** how long does RYDER keep a locked shop's data (including its customers' names and phone numbers) before deleting it? | Keep indefinitely; set a period before launch (e.g. delete customer personal data after 12 months locked) |
+| OQ-4 | If the shop's Razorpay share was already paid out to its bank before a lock-refund, how is it recovered? | Refund the customer first; admin is alerted to recover the amount from the shop |
+| OQ-5 | Cancellation / no-show policy | Added later (D-17) |
+| OQ-6 | OTP SMS for the pilot: DLT registration (individual/proprietor) or a provider that handles DLT (e.g. Firebase phone auth)? | Console OTP in development; decide before owners use it on their own phones |
+
+---
+
+## 5. MVP Scope
+
+### IN the MVP
+- One launch city (stored as data)
+- Vehicle types: **bikes and scooters**
+- Bookings for today or tomorrow, in whole hours, hourly or longer
+- **Customer website:** search, results, filters, vehicle details, shop profile, OTP login, checkout, reservation-fee payment, confirmation, booking history
+- **Shop dashboard:** profile and opening hours, vehicles, prices, optional late return charge, availability calendar, blocks, bookings (accept/decline in `MANUAL` mode, pickup, return), customers, staff, subscription, PDF export, basic stats
+- **Admin panel:** shop approvals, shops with settings, vehicles, customers, bookings, subscription plans, suspend shops/vehicles, platform stats
+- Subscription billing: trial → grace → lock
+- SMS notifications
+
+### OUT of the MVP (don't build without approval)
+Automatic late-fee calculation · cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · multiple branches UI · cars and other categories · mobile apps · delivery · GPS · loyalty/promotions/coupons · advanced analytics · email/WhatsApp/push · third-party integrations.
+
+---
+
+## 6. Roles & Permissions
+
+| Action | Customer | Staff | Owner | Admin |
+|---|:-:|:-:|:-:|:-:|
+| Search and book vehicles | ✅ | – | – | – |
+| View own bookings | ✅ | – | – | ✅ |
+| Accept / decline requests (`MANUAL` mode) | – | ✅ | ✅ | ✅ |
+| Mark pickup (with "documents verified") / return | – | ✅ | ✅ | ✅ |
+| Create / edit blocks | – | ✅ | ✅ | ✅ |
+| Add / edit vehicles, hourly and 24-hour prices | – | ❌ | ✅ | ✅ |
+| Turn late return charge on/off and set it | – | ❌ | ✅ | ✅ |
+| Edit shop profile and opening hours | – | ❌ | ✅ | ✅ |
+| Invite / remove staff | – | ❌ | ✅ | ✅ |
+| Manage subscription | – | ❌ | ✅ | ✅ |
+| Download booking PDF (also while locked) | – | ❌ | ✅ | ✅ |
+| Set **reservation fee** (shop default + per vehicle) | – | ❌ | ✅ | ✅ |
+| Set **accept mode** | – | ❌ | view only | ✅ |
+| Approve / suspend shops; manage plans | – | – | – | ✅ |
+
+Staff and owners only ever see their **own shop's** data. This is checked on the server for every request.
+
+---
+
+## 7. Data Model
+
+```
+City ─< Branch >─ Business ─< BusinessMember (OWNER | STAFF) >─ User
+                     │
+                     ├─< Vehicle ─< Booking >─ User (CUSTOMER)
+                     │      └─< Block
+                     ├── BusinessSettings
+                     │     accept_mode (MANUAL|AUTO), default_reservation_fee_paise (10000),
+                     │     opening_hours (per weekday, 24-hour format),
+                     │     late_charge_enabled (false), late_charge_note (owner's own text),
+                     │     buffer_min (15), accept_timeout_min (10), booking_window_days (2 = today + tomorrow)
+                     └─< Subscription >─ Plan (name, max_vehicles, price_paise)
+VehicleType (bike, scooter, car…)   ← database rows, not code enums
+```
+
+- **Vehicle fields:** type, brand, model, registration number, model year, photos, description, **hourly price**, **24-hour price**, **reservation fee**, minimum rental duration, security deposit, status, branch.
+- `Vehicle.status` = `ACTIVE | MAINTENANCE | INACTIVE`. It never means "booked". Availability is **always calculated** from bookings and blocks.
+- Each booking **stores a copy** of the prices, reservation fee, accept mode and late-charge text at the time of booking. Later changes never alter past bookings.
+- **Business states:** `PENDING_APPROVAL → TRIAL → ACTIVE ⇄ GRACE → LOCKED`, plus `SUSPENDED` and `REJECTED`.
+
+---
+
+## 8. Availability Rules
+
+1. A booking or block covers `[start, end)`: start included, end excluded.
+2. A booking occupies the vehicle for `[start, end + 15 min buffer)`.
+3. Two ranges conflict if `existingStart < newEnd AND newStart < existingEnd`.
+4. Slot-occupying bookings: `HOLD`, `PENDING_ACCEPTANCE`, `CONFIRMED`, `ACTIVE`. All active blocks also occupy.
+5. A vehicle appears in search for a range only if **all** are true:
+   - vehicle is `ACTIVE`
+   - shop is in `TRIAL`, `ACTIVE` or `GRACE` (not `LOCKED`, `SUSPENDED`, `PENDING_APPROVAL`, `REJECTED`)
+   - pickup date is today or tomorrow (IST), pickup is in the future, and start/end are on whole hours
+   - the range is at least the vehicle's minimum duration
+   - pickup and return are inside the shop's opening hours
+   - the range does not run past the shop's scheduled lock time (if unpaid in grace)
+   - nothing conflicting occupies the range
+6. **Double bookings are blocked by the database itself** (Part B §17).
+7. *Example:* Vehicle #17 booked 16:00–20:00 → occupied 16:00–20:15. 17:00–19:00 ❌ · 20:15–22:00 ✅.
+
+**Offline bookings:** walk-in, phone and WhatsApp bookings must be entered as a **Block**. Creating a block must take ≤ 3 taps from the calendar.
+
+---
+
+## 9. Booking Lifecycle
+
+```
+                          payment succeeds
+   [HOLD] ──────────────────────┬───────────────────────────────┐
+     │ 5 min, no payment        │ accept_mode = MANUAL          │ accept_mode = AUTO
+     ▼                          ▼                               │
+ [EXPIRED]            [PENDING_ACCEPTANCE]                      │
+                        │        │       │                      │
+               accepted │ declined│      │ no response in 10 min│
+                        ▼        ▼       ▼                      ▼
+                  [CONFIRMED] [DECLINED] [EXPIRED]         [CONFIRMED]
+                        │      refunded   refunded
+                pickup  ▼
+                    [ACTIVE] ──return──► [COMPLETED]
+
+  CONFIRMED ──shop locked or suspended──► [CANCELLED_BY_PLATFORM] → refunded
+```
+`CANCELLED` (by customer or shop) and `NO_SHOW` will be defined with the cancellation policy (D-17).
+
+| Event | SMS |
+|---|---|
+| Payment succeeds, `MANUAL` | **Shop:** "New booking request — accept/decline within 10 min: \<link\>". **Customer:** "Request sent to shop, waiting for confirmation." |
+| 5 min with no response (`MANUAL`) | **Shop:** reminder with link |
+| Payment succeeds, `AUTO` | **Shop:** "New booking confirmed: \<details\>". **Customer:** confirmation |
+| Shop accepts | **Customer:** confirmation: shop address, time, reservation fee paid, balance due, late charge note (if on) |
+| Shop declines / no response in 10 min | **Customer:** "Not confirmed, your reservation fee has been refunded." **Shop** (on timeout): "You missed a request." |
+| Shop locked or suspended with future bookings | **Customer:** "Your booking was cancelled by RYDER and your reservation fee is being refunded." |
+| 1 hour before start | **Customer:** pickup reminder |
+| Vehicle still out when its next booking is due | **Shop:** alert |
+
+At pickup, staff must tick **"documents verified"** before the booking can become `ACTIVE`.
+
+---
+
+## 10. Money
+
+### 10.1 General
+- RYDER calculates the rent and shows a full breakdown **before** payment. The shop sees the identical breakdown.
+- All amounts are saved on the booking when it's created and never recalculated.
+
+### 10.2 Rental price (owner-set)
+For each vehicle the owner enters an **hourly price** and a **24-hour price**.
+```
+hours        = booking length in whole hours (D-11)
+full_days    = floor(hours / 24)
+extra_hours  = hours mod 24
+rent = full_days × price_24h + min(extra_hours × hourly_price, price_24h)
+```
+*Example:* hourly ₹60, 24-hour ₹500.
+- 3 h → ₹180
+- 10 h → ₹500 (capped: 10 × 60 = ₹600 is more than the 24-hour price)
+- 26 h → ₹500 + ₹120 = ₹620
+
+Minimum duration is enforced.
+
+### 10.3 Reservation fee
+- Amount = the vehicle's `reservation_fee_paise`, **set by the owner**. New vehicles start with the shop's default (₹100 unless the owner changes it).
+- **Rent can never be lower than the fee (D-06):** saving a vehicle is blocked unless the **rent for its minimum duration (§10.2 formula) ≥ reservation_fee** (D-31). Error: *"Minimum rent must be at least the reservation fee."*
+- **Customer display (D-05):**
+  ```
+  Total rent                       ₹480
+  Reservation fee (pay now)        ₹150*
+  Balance (pay at shop)            ₹330
+  Security deposit (at shop)       ₹1,000
+  *Reservation fee is set by the rental shop and is deducted from your total rent.
+  ```
+- **Payment handling:**
+  - `MANUAL` mode: payment is **authorized** at checkout and **captured only when the shop accepts**. On decline or timeout it is released.
+  - `AUTO` mode: payment is captured immediately.
+  - Once captured, the fee is **transferred to the shop's linked account** (Razorpay Route).
+
+### 10.4 Late return charge (optional, owner-controlled)
+- **Off by default.** No automatic calculation in the MVP.
+- An owner who wants it turns it on and writes their rule in plain words, e.g. *"₹50 per extra hour after 20 minutes."*
+- When on, that text is shown on the vehicle page and in the confirmation SMS.
+- When staff mark a return, they can enter a **late charge collected** amount (optional). It's saved for records and PDF exports only. RYDER does not check it.
+- When off, nothing about late charges is shown.
+
+### 10.5 Refunds that are already decided
+1. Shop **declines** → authorization released (customer not charged).
+2. Shop **doesn't respond in 10 minutes** → same as decline.
+3. Payment arrives **after the hold expired** and the slot was taken → automatic full refund.
+4. Shop **locked or suspended** with `CONFIRMED` future bookings → bookings cancelled, full refund to the customer from Razorpay, and the shop's transfer is **reversed from its linked account** (OQ-4 if already paid out).
+
+Everything else waits for the cancellation policy (D-17).
+
+### 10.6 Security deposit
+Display only; handled offline.
+
+---
+
+## 11. Subscriptions
+
+| Plan (seed data) | Max active vehicles | Price/month |
+|---|---|---|
+| Starter | 10 | ₹500 |
+| Growth | 25 | ₹1,000 |
+| Pro | 50 | ₹2,000 |
+
+```
+Day 0    Admin approves shop → TRIAL (30 days)
+Day 30   Trial ends → GRACE (10 days): full access, banner + SMS on days 30, 35, 38, 40
+Day 40   Not paid → LOCKED:
+           • listings hidden
+           • future bookings cancelled + refunded (§10.5)
+           • shop sees only "Subscribe" and "Export PDF"
+           • ALL data kept
+Any day  Shop subscribes → ACTIVE, everything restored
+```
+- A lapsed paid subscription follows the same GRACE → LOCKED path.
+- During grace, customers can't book any slot that runs past the scheduled lock time. With the today/tomorrow booking window, this means lock-refunds should rarely happen.
+- A shop can't have more `ACTIVE` vehicles than its plan allows. To add more, it sets others `INACTIVE` or upgrades.
+
+---
+
+## 12. Booking PDF Export
+- Owners and admin choose **any date range**, optionally filtered by vehicle and status.
+- **Available in every shop state, including `LOCKED`** (past records).
+- **Contents:** shop name, date range, generated time (IST). Per booking: ID, vehicle (model + registration), customer name and phone, start, end, status, total rent, reservation fee, balance, late charge collected (if any). Totals at the end.
+- Times in IST (24-hour format), amounts in ₹.
+- Large ranges are generated in the background; the owner gets an SMS and a download link when ready.
+
+---
+
+## 13. Notifications
+- **SMS only**, through one provider, with templates registered under India's **TRAI DLT** rules.
+- OTP uses the same provider.
+- SMS can't have buttons, so action SMS contain a **short secure link** (login required).
+- A failed SMS is logged and retried. It never blocks or undoes a booking change.
+
+---
+
+## 14. Screens (MVP)
+
+**Customer:** Home → Search (city, pickup today/tomorrow + hour, return date + hour, vehicle type) → Results (filters: price, type, shop) → Vehicle details (photos, price breakdown with fee\*, deposit, min duration, late charge note if on, shop info, opening hours) → OTP login → Checkout with 5:00 countdown → Payment → "Waiting for shop" (`MANUAL`) or "Confirmed" (`AUTO`) → My bookings.
+
+**Shop dashboard:** Home (pending requests with 10-min countdown at the top; today's pickups and returns) · Bookings · Availability calendar + blocks · Vehicles (hourly + 24-hour price, reservation fee) · Customers · Staff · Profile & opening hours (24-hour format) · Late return charge (on/off + text) · Subscription · PDF export · Basic stats.
+
+**Admin:** Approvals · Shops (state, plan, accept mode) · Vehicles (view/correct fees and prices) · Customers · Bookings · Plans · Platform stats.
+
+---
+
+# PART B — ENGINEERING
+
+## 15. Tech Stack
+
+| Layer | Choice |
+|---|---|
+| Language | **TypeScript**, strict mode |
+| Web app | **Next.js (App Router)**: one app with `/` (customer), `/business`, `/admin` |
+| UI | **Tailwind CSS + shadcn/ui** |
+| Database | **PostgreSQL**, India region (Neon or Supabase, Mumbai). *Not MongoDB:* Postgres can block overlapping bookings inside the database |
+| ORM | **Drizzle ORM** + SQL migrations |
+| Background jobs | **Inngest** (or pg-boss if self-hosted): hold expiry, 10-min response timeout, reminders, subscription stages, lock refunds, PDFs |
+| Auth | Phone + SMS OTP with our own database sessions (D-28) |
+| SMS | **MSG91** (DLT-ready), behind one wrapper |
+| Payments | **Razorpay**: manual capture (`MANUAL` mode), **Route** (fee → shop, transfer reversal on lock), **Subscriptions** (plans) |
+| Storage | **Cloudflare R2** / S3 for photos and PDFs |
+| PDF | **@react-pdf/renderer** |
+| Validation | **Zod** on every input and webhook |
+| Tests | **Vitest** (with a real Postgres) + **Playwright** |
+| Monitoring | **Sentry** |
+| Hosting | **Vercel** + managed Postgres + Inngest cloud |
+
+Ask before adding any other major dependency or service.
+
+> **Before building payments:** confirm with Razorpay that (1) manual capture + Route works for every payment method offered, especially UPI; (2) how uncaptured authorizations are released; (3) how transfer reversals work once a shop has been paid out. Record the answers as new decisions.
+
+## 16. Project Structure
+```
+src/
+  app/(customer)/   app/business/   app/admin/   app/api/ (webhooks)
+  server/
+    domain/         availability/ booking/ pricing/ subscription/ export/   ← all business rules, no framework code
+    db/             schema, migrations, queries
+    jobs/           background jobs
+    integrations/   razorpay/ sms/ storage/   (thin wrappers)
+    auth/           sessions, role checks
+  components/  lib/ (time, money)
+tests/
+```
+Business rules live **only** in `server/domain`, so a future mobile app can reuse them. UI code contains no pricing, availability or permission logic.
+
+## 17. Rules That Must Never Be Broken
+
+**Availability**
+- The database enforces no overlaps:
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS btree_gist;
+  -- bookings and blocks share one occupancy table
+  ALTER TABLE vehicle_occupancy ADD CONSTRAINT no_overlap
+    EXCLUDE USING gist (vehicle_id WITH =, occupied_range WITH &&)
+    WHERE (is_active);
+  -- occupied_range = tstzrange(start_at, end_at + buffer, '[)')
+  ```
+- When creating a hold, one transaction first expires this vehicle's stale holds, then inserts. If the constraint fails, show "slot no longer available". Never retry silently.
+- A hold is valid only while `now() < hold_expires_at`.
+- The booking window (today/tomorrow IST), whole-hour times and opening hours are checked on the **server**, not only in the date picker.
+
+**Booking state**
+- All status changes go through **one function** that checks the transition is allowed (§9).
+- Every change writes a `booking_event` row (who, when, from → to, reason).
+
+**Money**
+- Store money as **integer paise**. Never floats.
+- Copy prices, fee and settings onto the booking at creation.
+- **Never hardcode** the reservation fee, buffer, timeout, booking window, plan prices or limits. Read them from `Vehicle`, `BusinessSettings` or `Plan`.
+- UI must never contain the literal text "₹100". The fee is always rendered from data, followed by `*` and the footnote (D-05).
+- Enforce `minimum rent ≥ reservation fee` on the server on every vehicle save and every booking.
+
+**Time**
+- Store `timestamptz` (UTC). Show and parse in **Asia/Kolkata** through `lib/time` helpers only. Shop dashboard uses 24-hour format.
+- Inject the clock in tests.
+
+**Data**
+- No city, vehicle type or plan in code. Data only.
+- Locking a shop **never deletes** data.
+
+**Security**
+- Every server action and API route checks login, role and shop ownership through one helper.
+- Verify Razorpay webhook signatures. Webhooks must be **idempotent**.
+- OTP: 5-minute expiry, max 5 attempts, rate-limited by phone and IP.
+- Never log OTPs, payment details or secrets. Secrets only in environment variables.
+
+**SMS**
+- Sent from background jobs after the database change is committed.
+- All templates in one file with their DLT template IDs.
+
+## 18. Required Tests
+- **Availability:** overlap, touching ranges (allowed), contained, containing; 15-min buffer; blocks; **20 parallel requests → exactly 1 hold**; hold at 4:59 still blocks, at 5:01 frees; pickup after tomorrow (IST) rejected; pickup in the past rejected; non-whole-hour times rejected; outside opening hours rejected; slot past lock time rejected.
+- **Lifecycle:** every allowed and forbidden transition; `MANUAL` accept / decline / 10-min timeout; `AUTO` confirms instantly; late webhook after hold expiry → refund; lock with future bookings → cancel + refund + transfer reversal.
+- **Pricing:** the §10.2 examples (3 h, 10 h cap, 26 h); minimum duration; per-vehicle reservation fee; vehicle save rejected when minimum rent < fee.
+- **Subscriptions:** trial → grace → locked on the correct IST days; locked shop can export PDF but nothing else; resubscribe restores; vehicle limit per plan (10/25/50).
+- **Permissions:** staff can't do owner actions (including fees); owners can't change accept mode; no access across shops.
+
+## 19. Definition of Done
+- [ ] Matches this file; assumptions marked `TODO(OQ-x)` or raised with the user
+- [ ] Types, lint and all tests pass
+- [ ] New rules have tests (§18)
+- [ ] Permission check on every new server entry point
+- [ ] IST display, paise storage, nothing hardcoded
+- [ ] Database changes are migrations
+- [ ] Nothing from the OUT-of-MVP list was built
+
+## 20. Working Style
+- Small, focused changes; don't touch unrelated code.
+- Ask before coding when something is unclear.
+- When a new decision is made, add it to §3 with the date, and remove it from §4 if it was an open question.
+- Keep it simple: no features, settings or abstractions that weren't asked for.
+
+---
+
+# PART C — BUILD ORDER
+
+Build in this order. Don't start a phase until the previous phase's **gate** passes.
+
+| Phase | Build | Gate (must be true to move on) |
+|---|---|---|
+| 0 | Business setup (company, Razorpay + Route, MSG91 + DLT, domain, terms/privacy, pilot shops) | Runs alongside phases 1–5; must be done before phase 8 |
+| 1 | Foundation: repo, Next.js, Postgres, Drizzle, OTP login, roles, `lib/time`, `lib/money`, seed data, CI, Sentry | Owner, staff, admin and customer can log in and see only their own area |
+| 2 | Shops and vehicles: signup, admin approval, profile, opening hours, vehicles, photos, prices, fees, staff, late-charge text | A shop can be approved and list vehicles; rent ≥ fee rule enforced |
+| 3 | **Availability engine:** occupancy table, exclusion constraint, blocks, calendar, search | All availability tests pass, including 20 parallel requests → 1 hold |
+| 4 | Bookings and payments: hold, checkout, Razorpay, webhooks, MANUAL/AUTO, 10-min timeout, Route, refunds, SMS, pickup/return | Full booking works end to end in Razorpay test mode |
+| 5 | Customer website: home, search, results, details, checkout, my bookings (mobile-first) | A customer completes a booking on a phone |
+| 6 | Subscriptions: plans, trial/grace/lock jobs, vehicle limits, lock refunds, restore | All subscription tests pass using an injected clock |
+| 7 | PDF export, basic stats, admin panel completion | Owner exports any date range, including while locked |
+| 8 | Hardening: security review, end-to-end tests, backups, monitoring, live payments + live SMS on staging | Pilot shops have tested it for 1–2 weeks with no double booking |
+| 9 | Launch in one city | – |

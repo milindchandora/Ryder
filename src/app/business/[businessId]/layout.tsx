@@ -1,0 +1,69 @@
+import { Suspense, type ReactNode } from "react";
+import Link from "next/link";
+import { SiteHeader } from "@/components/site-header";
+import { requireShopAccess } from "@/server/auth/dal";
+import { STATUS_LABEL, can, isShopEditable } from "@/server/domain/shop/rules";
+import { formatIstDate } from "@/lib/time";
+import { ShopNav } from "./shop-nav";
+
+export default function ShopLayout({
+  children,
+  params,
+}: {
+  children: ReactNode;
+  params: Promise<{ businessId: string }>;
+}) {
+  return (
+    <>
+      <SiteHeader area="Shop dashboard" />
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+        <Suspense fallback={<div className="h-24" />}>
+          <ShopHeader params={params} />
+        </Suspense>
+        {children}
+      </main>
+    </>
+  );
+}
+
+async function ShopHeader({ params }: { params: Promise<{ businessId: string }> }) {
+  const { businessId } = await params;
+  const { business, role } = await requireShopAccess(businessId);
+  const status = business.status;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <Link href="/business" className="text-xs text-neutral-500 hover:underline">
+            ← All shops
+          </Link>
+          <h1 className="text-2xl font-semibold">{business.name}</h1>
+        </div>
+        <span className="rounded-full bg-neutral-100 px-3 py-1 text-sm">
+          {STATUS_LABEL[status]}
+          {role === "ADMIN" ? " · viewing as admin" : role === "STAFF" ? " · Staff" : ""}
+        </span>
+      </div>
+      {status === "PENDING_APPROVAL" && (
+        <Banner>
+          Your shop is waiting for RYDER approval. You can finish your profile and add vehicles now — customers will see
+          them once approved.
+        </Banner>
+      )}
+      {status === "TRIAL" && business.trialEndsAt && (
+        <Banner>Free trial until {formatIstDate(business.trialEndsAt)}.</Banner>
+      )}
+      {status === "REJECTED" && <Banner tone="warn">This shop was not approved. Contact RYDER support for details.</Banner>}
+      {!isShopEditable(status) && status !== "REJECTED" && (
+        <Banner tone="warn">This shop is {STATUS_LABEL[status].toLowerCase()}. Changes are turned off.</Banner>
+      )}
+      <ShopNav businessId={businessId} ownerTools={can(role, "shop.editProfile")} />
+    </div>
+  );
+}
+
+function Banner({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "warn" }) {
+  const cls = tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900";
+  return <p className={`rounded-lg border px-4 py-3 text-sm ${cls}`}>{children}</p>;
+}

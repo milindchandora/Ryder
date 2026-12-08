@@ -1,0 +1,85 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { requestOtpAction, verifyOtpAction } from "./actions";
+
+const input =
+  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base text-neutral-900 outline-none focus:border-neutral-900";
+const button =
+  "w-full rounded-lg bg-neutral-900 px-4 py-2.5 font-medium text-white disabled:opacity-50";
+
+export function LoginForm() {
+  const next = useSearchParams().get("next") ?? "";
+  const [phoneState, sendCode, sending] = useActionState(requestOtpAction, undefined);
+  const [codeState, checkCode, checking] = useActionState(verifyOtpAction, undefined);
+  const [editingPhone, setEditingPhone] = useState(false);
+
+  const onCodeStep = phoneState?.sent && !editingPhone;
+
+  if (!onCodeStep) {
+    return (
+      <form action={(fd) => { setEditingPhone(false); sendCode(fd); }} className="space-y-4">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium">Mobile number</span>
+          <div className="flex items-center gap-2">
+            <span className="text-neutral-500">+91</span>
+            <input
+              name="phone"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              placeholder="98765 43210"
+              defaultValue={phoneState?.phone?.slice(3) ?? ""}
+              required
+              className={input}
+            />
+          </div>
+        </label>
+        {phoneState?.error && <p className="text-sm text-red-600">{phoneState.error}</p>}
+        <button type="submit" disabled={sending} className={button}>
+          {sending ? "Sending…" : "Send OTP"}
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <form action={checkCode} className="space-y-4">
+        <input type="hidden" name="phone" value={phoneState.phone} />
+        <input type="hidden" name="next" value={next} />
+        <p className="text-sm text-neutral-600">
+          We sent a 6-digit code to <strong>+91 {phoneState.phone?.slice(3)}</strong>. It is valid for 5 minutes.
+        </p>
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium">OTP</span>
+          <input
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="••••••"
+            required
+            autoFocus
+            className={`${input} tracking-[0.5em]`}
+          />
+        </label>
+        {codeState?.error && <p className="text-sm text-red-600">{codeState.error}</p>}
+        <button type="submit" disabled={checking} className={button}>
+          {checking ? "Checking…" : "Log in"}
+        </button>
+      </form>
+      <div className="flex justify-between text-sm">
+        <button type="button" onClick={() => setEditingPhone(true)} className="text-neutral-600 underline">
+          Change number
+        </button>
+        <form action={sendCode}>
+          <input type="hidden" name="phone" value={phoneState.phone} />
+          <button type="submit" disabled={sending} className="text-neutral-600 underline">
+            Resend code
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

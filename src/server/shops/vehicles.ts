@@ -1,0 +1,278 @@
+/**
+ * Vehicles, prices, reservation fees and photos.
+ * D-06 (rent ≥ fee) is checked here on every save, and again by a database CHECK constraint.
+ */
+import { randomUUID } from "node:crypto";
+import { and, asc, count, eq, max, ne } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "@/server/db";
+import { branches, vehiclePhotos, vehicleTypes, vehicles, type VehicleStatus } from "@/server/db/schema";
+import { parseRupeesToPaise, type Paise } from "@/lib/money";
+import { MIN_RENT_BELOW_FEE, rentCoversFee } from "@/server/domain/pricing/rent";
+import { normalizeRegistration } from "@/server/domain/shop/rules";
+import { detectImageExt, type PhotoStorage } from "@/server/integrations/storage";
+import type { Result } from "./shops";
+
+const fail = (error: string) => ({ ok: false as const, error });
+
+/** Raw form values (strings), as typed by the owner. Prices are in rupees. */
+export type VehicleInput = {
+  vehicleTypeId: string;
+  brand: string;
+  model: string;
+  registrationNumber: string;
+  modelYear: string;
+  description: string;
+  hourlyPrice: string;
+  dayPrice: string;
+  reservationFee: string;
+  minDurationHours: string;
+  securityDeposit: string;
+};
+
+const LIMITS = {
+  hourly: 50_000_00,
+  day: 5_00_000_00,
+  fee: 50_000_00,
+  deposit: 10_00_000_00,
+  minHours: 720,
+};
+
+const shape = z.object({
+  vehicleTypeId: z.uuid(),
+  brand: z.string().trim().min(1).max(60),
+  model: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(1000),
+});
+
+function money(value: string, label: string, maxPaise: Paise, allowZero = false): Paise | string {
+  const p = parseRupeesToPaise(value || (allowZero ? "0" : ""));
+  if (p === null) return `Enter ${label} in rupees, e.g. 150.`;
+  if ((!allowZero && p < 1_00) || p > maxPaise) return `${label[0].toUpperCase()}${label.slice(1)} is out of range.`;
+  return p;
+}
+
+type ParsedVehicle = {
+  vehicleTypeId: string;
+  brand: string;
+  model: string;
+  registrationNumber: string;
+  modelYear: number | null;
+  description: string | null;
+  hourlyPricePaise: Paise;
+  dayPricePaise: Paise;
+  reservationFeePaise: Paise;
+  minDurationHours: number;
+  securityDepositPaise: Paise;
+};
+
+export function parseVehicleInput(input: VehicleInput, now: Date): Result<{ value: ParsedVehicle }> {
+  const base = shape.safeParse(input);
+  if (!base.success) return fail("Choose a vehicle type and fill in brand and model.");
+
+  const registrationNumber = normalizeRegistration(input.registrationNumber);
+  if (!registrationNumber) return fail("Enter a valid registration number, e.g. GJ06AB1234.");
+
+  let modelYear: number | null = null;
+  if (input.modelYear.trim()) {
+    modelYear = Number(input.modelYear);
+    if (!Number.isInteger(modelYear) || modelYear < 1990 || modelYear > now.getUTCFullYear() + 1) {
+      return fail("Enter a valid model year.");
+    }
+  }
+
+  const minDurationHours = Number(input.minDurationHours);
+  if (!Number.isInteger(minDurationHours) || minDurationHours < 1 || minDurationHours > LIMITS.minHours) {
+    return fail("Minimum rental must be a whole number of hours (1 or more).");
+  }
+
+  const hourly = money(input.hourlyPrice, "hourly price", LIMITS.hourly);
+  if (typeof hourly === "string") return fail(hourly);
+  const day = money(input.dayPrice, "24-hour price", LIMITS.day);
+  if (typeof day === "string") return fail(day);
+  const fee = money(input.reservationFee, "reservation fee", LIMITS.fee);
+  if (typeof fee === "string") return fail(fee);
+  const deposit = money(input.securityDeposit, "security deposit", LIMITS.deposit, true);
+  if (typeof deposit === "string") return fail(deposit);
+
+  const value: ParsedVehicle = {
+    vehicleTypeId: base.data.vehicleTypeId,
+    brand: base.data.brand,
+    model: base.data.model,
+    description: base.data.description || null,
+    registrationNumber,
+    modelYear,
+    hourlyPricePaise: hourly,
+    dayPricePaise: day,
+    reservationFeePaise: fee,
+    minDurationHours,
+    securityDepositPaise: deposit,
+  };
+  if (!rentCoversFee(value)) return fail(MIN_RENT_BELOW_FEE);
+  return { ok: true, value };
+}
+
+async function checkTypeAndRegistration(db: Db, v: ParsedVehicle, exceptVehicleId?: string): Promise<string | null> {
+  const [type] = await db.select().from(vehicleTypes).where(eq(vehicleTypes.id, v.vehicleTypeId)).limit(1);
+  if (!type?.isEnabled) return "This vehicle type isn't available on RYDER yet.";
+  const [dup] = await db
+    .select({ id: vehicles.id })
+    .from(vehicles)
+    .where(
+      exceptVehicleId
+        ? and(eq(vehicles.registrationNumber, v.registrationNumber), ne(vehicles.id, exceptVehicleId))
+        : eq(vehicles.registrationNumber, v.registrationNumber),
+    )
+    .limit(1);
+  return dup ? "A vehicle with this registration number is already listed on RYDER." : null;
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code === "23505" || err?.cause?.code === "23505";
+}
+
+export async function createVehicle(
+  db: Db,
+  businessId: string,
+  input: VehicleInput,
+  now: Date,
+): Promise<Result<{ vehicleId: string }>> {
+  const parsed = parseVehicleInput(input, now);
+  if (!parsed.ok) return parsed;
+  const problem = await checkTypeAndRegistration(db, parsed.value);
+  if (problem) return fail(problem);
+
+  const [branch] = await db.select({ id: branches.id }).from(branches).where(eq(branches.businessId, businessId)).limit(1);
+  if (!branch) return fail("Complete the shop profile first.");
+  try {
+    const [v] = await db
+      .insert(vehicles)
+      .values({ ...parsed.value, businessId, branchId: branch.id })
+      .returning({ id: vehicles.id });
+    return { ok: true, vehicleId: v.id };
+  } catch (e) {
+    if (isUniqueViolation(e)) return fail("A vehicle with this registration number is already listed on RYDER.");
+    throw e;
+  }
+}
+
+export async function updateVehicle(
+  db: Db,
+  businessId: string,
+  vehicleId: string,
+  input: VehicleInput,
+  now: Date,
+): Promise<Result> {
+  const parsed = parseVehicleInput(input, now);
+  if (!parsed.ok) return parsed;
+  const problem = await checkTypeAndRegistration(db, parsed.value, vehicleId);
+  if (problem) return fail(problem);
+  try {
+    const updated = await db
+      .update(vehicles)
+      .set({ ...parsed.value, updatedAt: now })
+      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+      .returning({ id: vehicles.id });
+    return updated.length ? { ok: true } : fail("Vehicle not found.");
+  } catch (e) {
+    if (isUniqueViolation(e)) return fail("A vehicle with this registration number is already listed on RYDER.");
+    throw e;
+  }
+}
+
+const STATUSES: VehicleStatus[] = ["ACTIVE", "MAINTENANCE", "INACTIVE"];
+
+export async function setVehicleStatus(db: Db, businessId: string, vehicleId: string, status: string): Promise<Result> {
+  if (!STATUSES.includes(status as VehicleStatus)) return fail("Unknown status.");
+  // TODO(Phase 6): enforce the plan's ACTIVE vehicle limit (§11) when switching to ACTIVE.
+  const updated = await db
+    .update(vehicles)
+    .set({ status: status as VehicleStatus, updatedAt: new Date() })
+    .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+    .returning({ id: vehicles.id });
+  return updated.length ? { ok: true } : fail("Vehicle not found.");
+}
+
+// ─── Photos ───────────────────────────────────────────────────────────────────
+
+export const PHOTO_LIMITS = { maxPerVehicle: 6, maxBytes: 5 * 1024 * 1024 };
+
+export async function addVehiclePhoto(
+  db: Db,
+  storage: PhotoStorage,
+  businessId: string,
+  vehicleId: string,
+  bytes: Uint8Array,
+): Promise<Result> {
+  const [v] = await db
+    .select({ id: vehicles.id })
+    .from(vehicles)
+    .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+    .limit(1);
+  if (!v) return fail("Vehicle not found.");
+  if (bytes.byteLength === 0) return fail("Choose a photo to upload.");
+  if (bytes.byteLength > PHOTO_LIMITS.maxBytes) return fail("Photo is too large (max 5 MB).");
+  const ext = detectImageExt(bytes);
+  if (!ext) return fail("Upload a JPG, PNG or WebP photo.");
+
+  const [{ n, last }] = await db
+    .select({ n: count(), last: max(vehiclePhotos.position) })
+    .from(vehiclePhotos)
+    .where(eq(vehiclePhotos.vehicleId, vehicleId));
+  if (n >= PHOTO_LIMITS.maxPerVehicle) return fail(`A vehicle can have up to ${PHOTO_LIMITS.maxPerVehicle} photos.`);
+
+  const storageKey = `vehicles/${vehicleId}/${randomUUID()}.${ext}`;
+  await storage.put(storageKey, bytes);
+  await db.insert(vehiclePhotos).values({ vehicleId, storageKey, position: (last ?? -1) + 1 });
+  return { ok: true };
+}
+
+export async function removeVehiclePhoto(
+  db: Db,
+  storage: PhotoStorage,
+  businessId: string,
+  photoId: string,
+): Promise<Result> {
+  const [photo] = await db
+    .select({ id: vehiclePhotos.id, storageKey: vehiclePhotos.storageKey })
+    .from(vehiclePhotos)
+    .innerJoin(vehicles, eq(vehicles.id, vehiclePhotos.vehicleId))
+    .where(and(eq(vehiclePhotos.id, photoId), eq(vehicles.businessId, businessId)))
+    .limit(1);
+  if (!photo) return fail("Photo not found.");
+  await db.delete(vehiclePhotos).where(eq(vehiclePhotos.id, photo.id));
+  await storage.delete(photo.storageKey);
+  return { ok: true };
+}
+
+// ─── Reads ────────────────────────────────────────────────────────────────────
+
+export async function listVehicles(db: Db, businessId: string) {
+  return db
+    .select({ vehicle: vehicles, typeName: vehicleTypes.name })
+    .from(vehicles)
+    .innerJoin(vehicleTypes, eq(vehicleTypes.id, vehicles.vehicleTypeId))
+    .where(eq(vehicles.businessId, businessId))
+    .orderBy(asc(vehicles.brand), asc(vehicles.model), asc(vehicles.registrationNumber));
+}
+
+export async function getVehicle(db: Db, businessId: string, vehicleId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(vehicleId)) return null;
+  const [vehicle] = await db
+    .select()
+    .from(vehicles)
+    .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+    .limit(1);
+  if (!vehicle) return null;
+  const photos = await db
+    .select()
+    .from(vehiclePhotos)
+    .where(eq(vehiclePhotos.vehicleId, vehicleId))
+    .orderBy(asc(vehiclePhotos.position));
+  return { vehicle, photos };
+}
+
+export async function listEnabledVehicleTypes(db: Db) {
+  return db.select().from(vehicleTypes).where(eq(vehicleTypes.isEnabled, true)).orderBy(asc(vehicleTypes.name));
+}

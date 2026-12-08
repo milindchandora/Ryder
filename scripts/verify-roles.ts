@@ -1,0 +1,93 @@
+/**
+ * Phase 1 gate check: each role can open only its own area.
+ * Creates a temporary session per role, requests each page from a running server, then cleans up.
+ * Usage: start the app (npm run build && npx next start -p 3100), then:
+ *   npx tsx --env-file=.env.local scripts/verify-roles.ts http://localhost:3100
+ */
+import { eq, inArray } from "drizzle-orm";
+import { db } from "../src/server/db";
+import { businesses, sessions, users } from "../src/server/db/schema";
+import { createSession } from "../src/server/auth/session";
+
+const base = process.argv[2] ?? "http://localhost:3100";
+const CUSTOMER_PHONE = "+919111111111";
+
+const roles = {
+  admin: process.env.ADMIN_PHONE ? `+91${process.env.ADMIN_PHONE.slice(-10)}` : "",
+  owner: "+919000000001",
+  staff: "+919000000002",
+  customer: CUSTOMER_PHONE,
+};
+
+type Check = [keyof typeof roles | "guest", string, string | null, string | null];
+
+// [role, path, text that MUST appear, text that must NOT appear]
+function checks(shop: string): Check[] {
+  const b = `/business/${shop}`;
+  return [
+    ["guest", "/", "Rent a bike or scooter", null],
+    ["guest", "/login", "Log in to RYDER", null],
+    ["guest", "/business", "/login?next=%2Fbusiness", "Your shops"],
+    ["guest", "/admin", "/login?next=%2Fadmin", "Platform overview"],
+    ["guest", b, "/login", "Activa"],
+    ["customer", "/", "Log out", null],
+    ["customer", "/business", "Register your shop", "Your shops"],
+    ["customer", "/admin", null, "Platform overview"],
+    ["customer", `${b}/vehicles`, null, "Activa"],
+    ["staff", "/business", "Staff", "Register your shop"],
+    ["staff", "/admin", null, "Platform overview"],
+    ["staff", `${b}/vehicles`, "Activa", "Add vehicle"],
+    ["staff", `${b}/vehicles/new`, null, "Registration number"],
+    ["staff", `${b}/profile`, null, "Opening hours"],
+    ["staff", `${b}/staff`, null, "Add staff"],
+    ["owner", "/business", "Owner", "Register your shop"],
+    ["owner", "/admin", null, "Platform overview"],
+    ["owner", `${b}/vehicles`, "Add vehicle", null],
+    ["owner", `${b}/vehicles/new`, "Registration number", null],
+    ["owner", `${b}/profile`, "Opening hours", null],
+    ["owner", `${b}/staff`, "Add staff", null],
+    ["admin", "/admin", "Platform overview", null],
+    ["admin", "/admin", "Vadodara", null],
+    ["admin", "/admin", "₹2,000", null], // React splits "Pro · up to 50" into separate text nodes
+    ["admin", "/admin", "Demo Rentals", null],
+    ["admin", `${b}/profile`, "Opening hours", null],
+  ];
+}
+
+async function main() {
+  await db.insert(users).values({ phone: CUSTOMER_PHONE }).onConflictDoNothing();
+  const cookies: Record<string, string> = {};
+  const userIds: string[] = [];
+  for (const [role, phone] of Object.entries(roles)) {
+    const [u] = await db.select().from(users).where(eq(users.phone, phone));
+    if (!u) throw new Error(`No user for ${role} (${phone}) — run npm run db:seed`);
+    userIds.push(u.id);
+    const { token } = await createSession(db, u.id, new Date());
+    cookies[role] = `ryder_session=${token}`;
+  }
+
+  const [shop] = await db.select().from(businesses).where(eq(businesses.name, "Demo Rentals"));
+  if (!shop) throw new Error("Demo shop missing — run npm run db:seed");
+
+  let failed = 0;
+  for (const [role, path, mustHave, mustNotHave] of checks(shop.id)) {
+    const res = await fetch(base + path, {
+      headers: role === "guest" ? {} : { cookie: cookies[role] },
+      redirect: "manual",
+    });
+    const body = res.status >= 300 && res.status < 400 ? res.headers.get("location") ?? "" : await res.text();
+    const ok = (!mustHave || body.includes(mustHave)) && (!mustNotHave || !body.includes(mustNotHave));
+    if (!ok) failed++;
+    console.log(`${ok ? "PASS" : "FAIL"}  ${role.padEnd(8)} ${path.replace(shop.id, ":shop").padEnd(26)} (HTTP ${res.status})`);
+  }
+
+  await db.delete(sessions).where(inArray(sessions.userId, userIds));
+  await db.delete(users).where(eq(users.phone, CUSTOMER_PHONE));
+  console.log(failed ? `\n${failed} check(s) failed` : "\nAll role checks passed");
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
