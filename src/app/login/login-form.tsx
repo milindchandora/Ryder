@@ -14,12 +14,14 @@ export function LoginForm() {
   const [phoneState, sendCode, sending] = useActionState(requestOtpAction, undefined);
   const [codeState, checkCode, checking] = useActionState(verifyOtpAction, undefined);
   const [editingPhone, setEditingPhone] = useState(false);
+  // Digits only and starts empty, so browser autofill can never leave letters in the box.
+  const [code, setCode] = useState("");
 
   const onCodeStep = phoneState?.sent && !editingPhone;
 
   if (!onCodeStep) {
     return (
-      <form action={(fd) => { setEditingPhone(false); sendCode(fd); }} className="space-y-4">
+      <form action={(fd) => { setEditingPhone(false); setCode(""); sendCode(fd); }} className="space-y-4">
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">Mobile number</span>
           <div className="flex items-center gap-2">
@@ -52,17 +54,23 @@ export function LoginForm() {
           We sent a 6-digit code to <strong>+91 {phoneState.phone?.slice(3)}</strong>. It is valid for 5 minutes.
         </p>
         <label className="block space-y-1.5">
-          <span className="text-sm font-medium">OTP</span>
-          <input
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="••••••"
-            required
-            autoFocus
-            className={`${input} tracking-[0.5em]`}
-          />
+          <span className="text-sm font-medium">Enter the 6-digit code</span>
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-neutral-500">OTP</span>
+            <input
+              name="code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              autoFocus
+              aria-label="6-digit OTP"
+              className={`${input} tracking-[0.5em]`}
+            />
+          </div>
         </label>
         {codeState?.error && <p className="text-sm text-red-600">{codeState.error}</p>}
         <button type="submit" disabled={checking} className={button}>
