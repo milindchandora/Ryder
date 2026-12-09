@@ -178,6 +178,9 @@ export const businessSettings = pgTable(
     acceptTimeoutMin: integer("accept_timeout_min").notNull().default(10),
     /** 2 = today + tomorrow (D-12). */
     bookingWindowDays: integer("booking_window_days").notNull().default(2),
+    /** D-41: closed for new bookings until this moment ("close for a while"). Null = open as usual. */
+    closedUntil: tsz("closed_until"),
+    closedByUserId: uuid("closed_by_user_id").references(() => users.id),
     updatedAt: tsz("updated_at").notNull().defaultNow(),
   },
   (t) => [

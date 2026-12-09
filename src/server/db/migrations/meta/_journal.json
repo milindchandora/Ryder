@@ -64,6 +64,13 @@
       "when": 1796760602502,
       "tag": "0008_bookings_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796839548122,
+      "tag": "0009_shop_closed_until",
+      "breakpoints": true
     }
   ]
 }

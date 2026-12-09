@@ -73,6 +73,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       hours: hoursByShop.get(c.business.id) ?? [],
       bookingWindowDays: c.settings.bookingWindowDays,
       lockAt: null, // TODO(Phase 6)
+      closedUntil: c.settings.closedUntil,
     });
     return r.ok ? [{ ...c, hours: r.hours }] : [];
   });

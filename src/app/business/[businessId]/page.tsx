@@ -11,6 +11,12 @@ import { listMembers } from "@/server/shops/staff";
 import { formatPaise } from "@/lib/money";
 import { directionsUrl } from "@/server/domain/shop/maps";
 import { countPendingRequests } from "@/server/bookings/queries";
+import { ActionForm } from "@/components/action-form";
+import { CLOSE_OPTIONS, CLOSE_OPTION_LABEL, isClosedNow } from "@/server/domain/shop/closing";
+import { pickupsWhileClosed } from "@/server/shops/closing";
+import { isShopEditable } from "@/server/domain/shop/rules";
+import { formatIstDateTime, systemClock } from "@/lib/time";
+import { closeShopAction } from "@/app/business/closing-actions";
 
 type Props = { params: Promise<{ businessId: string }> };
 
@@ -24,7 +30,7 @@ export default function ShopOverviewPage({ params }: Props) {
 
 async function Overview({ params }: Props) {
   const { businessId } = await params;
-  const { role } = await requireShopAccess(businessId);
+  const { role, business } = await requireShopAccess(businessId);
   const [shop, vehicleRows, members, pending] = await Promise.all([
     getShopDetails(db, businessId),
     listVehicles(db, businessId),
@@ -33,6 +39,10 @@ async function Overview({ params }: Props) {
   ]);
   if (!shop) return <p>Shop setup is incomplete. Contact RYDER support.</p>;
 
+  const now = systemClock();
+  const closed = isClosedNow(shop.settings.closedUntil, now);
+  const stillBooked = closed ? await pickupsWhileClosed(db, businessId, now, shop.settings.closedUntil!) : 0;
+  const canClose = can(role, "shop.closeForAWhile") && isShopEditable(business.status);
   const active = vehicleRows.filter((r) => r.vehicle.status === "ACTIVE").length;
   const isOwner = can(role, "shop.editProfile");
   const base = `/business/${businessId}`;
@@ -49,6 +59,43 @@ async function Overview({ params }: Props) {
           </span>{" "}
           — answer within {shop.settings.acceptTimeoutMin} minutes or the customer is refunded. Open →
         </Link>
+      )}
+      {canClose && (
+        <div className="rounded-xl border border-neutral-200 p-5 md:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">
+                {closed ? (
+                  <span className="text-red-700">● Closed for new bookings until {formatIstDateTime(shop.settings.closedUntil!)}</span>
+                ) : (
+                  <span className="text-green-700">● Open — taking bookings</span>
+                )}
+              </h2>
+              <p className="text-sm text-neutral-600">
+                {closed
+                  ? stillBooked > 0
+                    ? `${stillBooked} booking${stillBooked > 1 ? "s" : ""} already made for this time stay booked — please keep them.`
+                    : "Reopen any time from the red banner above."
+                  : "Need a break? Stop new bookings for a while with one tap. Bookings already made stay booked."}
+              </p>
+            </div>
+            {!closed && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-neutral-600">Close for:</span>
+                {CLOSE_OPTIONS.map((o) => (
+                  <ActionForm
+                    key={o}
+                    action={closeShopAction.bind(null, businessId, o)}
+                    submitLabel={CLOSE_OPTION_LABEL[o]}
+                    pendingLabel="Closing…"
+                    variant="secondary"
+                    className=""
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
       <Card title="Vehicles" action={<Link href={`${base}/vehicles`} className="text-sm underline">Open</Link>}>
         <p className="text-3xl font-semibold tabular-nums">{active}</p>

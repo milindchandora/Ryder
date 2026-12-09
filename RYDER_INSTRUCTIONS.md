@@ -121,6 +121,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-38 | 2026-12-09 | **Background jobs run as one "sweeper" instead of Inngest.** Every minute it expires unpaid holds (after a 15-minute grace for late payments), times out unanswered requests, sends the 5-minute reminder, pickup reminders and "vehicle not back" alerts, and sends queued SMS. Production calls `/api/cron/tick` (protected by `CRON_SECRET`); in development it runs inside the server every 30 seconds. Each step is safe to run twice. SMS go into an outbox table in the same transaction as the change, and are sent afterwards (§17). |
 | D-39 | 2026-12-09 | **Every reservation-fee payment uses Razorpay manual capture** (MANUAL and AUTO alike) with a 30-minute capture window. AUTO captures straight after payment; MANUAL captures when the shop accepts. A payment we never capture (declined, timed out, paid after the slot was taken) is **auto-refunded by Razorpay** when the window ends; we record it as `RELEASED`. A captured fee that must be returned is refunded through the Refunds API (`REFUNDED`). Answers §15's "before building payments" question 2; question 1 (UPI with manual capture) is checked in the test account. |
 | D-40 | 2026-12-09 | **Wait discount.** If a customer returns a vehicle late and the next customer had to wait, the next customer gets **the same rate per *full* 15 minutes waited**, taken off the balance at pickup. It is capped at the late charge the shop actually collected from the late customer (minus discounts already given from it) and at the balance due. Because the late customer pays per *started* 15 minutes and the waiting customer gets back per *full* 15 minutes, the shop never pays out more than it collected. Shown to staff at pickup and to the customer on their booking. |
+| D-41 | 2026-12-09 | **"Close for a while."** The owner or staff can stop new bookings with one click for **1 h, 2 h, 3 h or the rest of today** (= today's closing time), and reopen any time. While closed, no customer can book a pickup before the reopening time; the shop disappears from search for those times and customers see when it reopens. **Bookings already made stay booked** (cancelling would need the cancellation policy, D-17); the shop is reminded how many. It reopens on its own. Opening hours: a closing time of **00:00 means midnight** at the end of the day. |
 
 ---
 
@@ -162,6 +163,7 @@ cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · m
 | Accept / decline requests (`MANUAL` mode) | – | ✅ | ✅ | ✅ |
 | Mark pickup (with "documents verified") / return | – | ✅ | ✅ | ✅ |
 | Create / edit blocks | – | ✅ | ✅ | ✅ |
+| Close the shop for a while / reopen (D-41) | – | ✅ | ✅ | ✅ |
 | Add / edit vehicles, hourly and 24-hour prices | – | ❌ | ✅ | ✅ |
 | Turn late return charge on/off | – | ❌ | ✅ | ✅ |
 | Edit shop profile and opening hours | – | ❌ | ✅ | ✅ |

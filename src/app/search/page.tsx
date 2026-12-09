@@ -7,10 +7,10 @@ import { FeeBreakdown } from "@/components/fee-breakdown";
 import { inputClass } from "@/components/fields";
 import { BUTTON } from "@/components/styles";
 import { db } from "@/server/db";
-import { branches, businesses, cities, openingHours, vehicleTypes } from "@/server/db/schema";
+import { branches, businessSettings, businesses, cities, openingHours, vehicleTypes } from "@/server/db/schema";
 import { summarizeHours, type DayHours } from "@/server/domain/shop/opening-hours";
 import { searchAvailableVehicles } from "@/server/availability/search";
-import { addIstDays, formatIstDate, istDateHourToUtc, istDateOf, isIstDate, systemClock } from "@/lib/time";
+import { addIstDays, formatIstDate, formatIstDateTime, istDateHourToUtc, istDateOf, isIstDate, systemClock } from "@/lib/time";
 import { suggestSearchTimes } from "@/server/domain/availability/suggest";
 import { formatPaise } from "@/lib/money";
 import { reserveAction } from "@/app/checkout/actions";
@@ -52,10 +52,11 @@ async function Results({ searchParams }: Props) {
 
   // Opening hours of every shop customers can book in this city, so suggestions land when shops are open.
   const shopHours = await db
-    .select({ shop: businesses.name, weekday: openingHours.weekday, openMinute: openingHours.openMinute, closeMinute: openingHours.closeMinute })
+    .select({ shop: businesses.name, closedUntil: businessSettings.closedUntil, weekday: openingHours.weekday, openMinute: openingHours.openMinute, closeMinute: openingHours.closeMinute })
     .from(openingHours)
     .innerJoin(businesses, eq(businesses.id, openingHours.businessId))
     .innerJoin(branches, eq(branches.businessId, businesses.id))
+    .innerJoin(businessSettings, eq(businessSettings.businessId, businesses.id))
     .where(and(eq(branches.cityId, city.id), inArray(businesses.status, ["TRIAL", "ACTIVE", "GRACE"])));
   const allHours = shopHours.map((h) => ({ ...h, weekday: h.weekday as DayHours["weekday"] }));
 
@@ -120,7 +121,10 @@ async function Results({ searchParams }: Props) {
             {byShop.size > 0 && (
               <ul className="mt-2 list-disc pl-5">
                 {[...byShop].map(([shop, h]) => (
-                  <li key={shop}>{shop}: open {summarizeHours(h)}</li>
+                  <li key={shop}>
+                    {shop}: open {summarizeHours(h)}
+                    {h[0].closedUntil && h[0].closedUntil > now && ` · closed for a while, reopens ${formatIstDateTime(h[0].closedUntil)}`}
+                  </li>
                 ))}
               </ul>
             )}

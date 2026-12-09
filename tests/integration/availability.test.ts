@@ -225,3 +225,25 @@ describe("search", () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe("close for a while (D-41)", () => {
+  it("no new holds or search results before reopening; earlier bookings stay; reopen works", async () => {
+    const { closeShopForAWhile, reopenShop } = await import("@/server/shops/closing");
+    const t = fakeClock(NOW); // 10:20 IST
+    const kept = await hold(t.clock, at(TODAY, 11), at(TODAY, 13));
+    expect(kept.ok).toBe(true);
+
+    const r = await closeShopForAWhile(db, businessId, ownerId, "3h", t.clock()); // until 13:20
+    expect(r.ok).toBe(true);
+    expect(await hold(t.clock, at(TODAY, 13), at(TODAY, 15))).toMatchObject({ ok: false, reason: "SHOP_CLOSED_FOR_NOW" });
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TODAY, 13), end: at(TODAY, 15) })).toHaveLength(0);
+    // A pickup after reopening is fine.
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TODAY, 14), end: at(TODAY, 16) })).toHaveLength(1);
+    // The booking made before closing is untouched.
+    if (kept.ok) expect((await db.select().from(bookings).where(eq(bookings.id, kept.bookingId)))[0].status).toBe("HOLD");
+
+    expect(await closeShopForAWhile(db, businessId, ownerId, "forever", t.clock())).toMatchObject({ ok: false });
+    await reopenShop(db, businessId, t.clock());
+    expect((await hold(t.clock, at(TODAY, 13), at(TODAY, 15))).ok).toBe(true);
+  });
+});

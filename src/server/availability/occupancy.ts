@@ -112,6 +112,7 @@ export async function createHold(
     hours: ctx.hours,
     bookingWindowDays: s.bookingWindowDays,
     lockAt: null, // TODO(Phase 6): scheduled lock time for shops in GRACE
+    closedUntil: s.closedUntil,
   });
   if (!check.ok) return { ok: false, reason: check.reason, error: REJECTION_MESSAGE[check.reason] };
 

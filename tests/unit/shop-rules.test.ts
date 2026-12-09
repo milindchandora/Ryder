@@ -67,6 +67,7 @@ describe("permissions (§6)", () => {
   it("staff can view and manage blocks, nothing else", () => {
     expect(can("STAFF", "shop.view")).toBe(true);
     expect(can("STAFF", "block.manage")).toBe(true);
+    expect(can("STAFF", "shop.closeForAWhile")).toBe(true); // D-41: staff can close for a while too
     for (const a of ["vehicle.edit", "fee.edit", "shop.editProfile", "staff.manage", "lateCharge.edit", "acceptMode.set"] as const) {
       expect(can("STAFF", a)).toBe(false);
     }

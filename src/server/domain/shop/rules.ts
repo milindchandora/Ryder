@@ -10,6 +10,7 @@ export type ShopAction =
   | "shop.view" // see the dashboard, vehicles list, calendar
   | "block.manage" // create/remove blocks (offline bookings, maintenance)
   | "booking.handle" // accept/decline requests, mark pickup and return
+  | "shop.closeForAWhile" // D-41: stop new bookings for a few hours, reopen
   | "shop.editProfile" // profile and opening hours
   | "vehicle.edit" // add/edit vehicles, hourly and 24-hour prices, photos
   | "fee.edit" // shop default + per-vehicle reservation fee
@@ -21,6 +22,7 @@ const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
   "block.manage",
   "booking.handle",
+  "shop.closeForAWhile",
   "shop.editProfile",
   "vehicle.edit",
   "fee.edit",
@@ -29,7 +31,7 @@ const OWNER_ACTIONS: ShopAction[] = [
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
-  STAFF: ["shop.view", "block.manage", "booking.handle"],
+  STAFF: ["shop.view", "block.manage", "booking.handle", "shop.closeForAWhile"],
   OWNER: OWNER_ACTIONS,
   ADMIN: [...OWNER_ACTIONS, "acceptMode.set"],
 };

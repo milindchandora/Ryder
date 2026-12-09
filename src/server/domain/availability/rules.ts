@@ -33,6 +33,8 @@ export type BookingShop = {
   bookingWindowDays: number;
   /** When an unpaid shop in grace will lock; null if not scheduled. TODO(Phase 6): filled by subscriptions. */
   lockAt: Date | null;
+  /** D-41: the shop closed itself for a while; no pickups before this moment. */
+  closedUntil?: Date | null;
 };
 
 export type BookingVehicle = { status: VehicleStatus; minDurationHours: number };
@@ -46,6 +48,7 @@ export type BookingRejection =
   | "OUTSIDE_BOOKING_WINDOW"
   | "TOO_SHORT"
   | "PICKUP_OUTSIDE_HOURS"
+  | "SHOP_CLOSED_FOR_NOW"
   | "RETURN_OUTSIDE_HOURS"
   | "PAST_LOCK_TIME";
 
@@ -58,6 +61,7 @@ export const REJECTION_MESSAGE: Record<BookingRejection, string> = {
   OUTSIDE_BOOKING_WINDOW: "Pickup must be today or tomorrow.",
   TOO_SHORT: "This vehicle has a longer minimum rental.",
   PICKUP_OUTSIDE_HOURS: "The shop is closed at the pickup time.",
+  SHOP_CLOSED_FOR_NOW: "The shop has closed for a while. Choose a pickup after it reopens.",
   RETURN_OUTSIDE_HOURS: "The shop is closed at the return time.",
   PAST_LOCK_TIME: "This shop can't take bookings for that time.",
 };
@@ -89,6 +93,11 @@ function isOpenForReturn(hours: DayHours[], at: Date): boolean {
  * Everything in §8.5 except "nothing conflicting occupies the range" (that one is the database's job).
  * Checked on the server for search AND again when creating a hold.
  */
+/** D-41: is a pickup at `start` blocked because the shop closed for a while? (Lapses on its own at `closedUntil`.) */
+export function isClosedAt(closedUntil: Date | null | undefined, now: Date, start: Date): boolean {
+  return !!closedUntil && now.getTime() < closedUntil.getTime() && start.getTime() < closedUntil.getTime();
+}
+
 export function checkBookingRequest(
   now: Date,
   start: Date,
@@ -113,5 +122,6 @@ export function checkBookingRequest(
   if (!isOpenForPickup(shop.hours, start)) return no("PICKUP_OUTSIDE_HOURS");
   if (!isOpenForReturn(shop.hours, end)) return no("RETURN_OUTSIDE_HOURS");
   if (shop.lockAt && end.getTime() > shop.lockAt.getTime()) return no("PAST_LOCK_TIME");
+  if (isClosedAt(shop.closedUntil, now, start)) return no("SHOP_CLOSED_FOR_NOW");
   return { ok: true, hours };
 }

@@ -3,7 +3,13 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { requireShopAccess } from "@/server/auth/dal";
 import { STATUS_LABEL, can, isShopEditable } from "@/server/domain/shop/rules";
-import { formatIstDate } from "@/lib/time";
+import { formatIstDate, formatIstDateTime, systemClock } from "@/lib/time";
+import { eq } from "drizzle-orm";
+import { db } from "@/server/db";
+import { businessSettings } from "@/server/db/schema";
+import { isClosedNow } from "@/server/domain/shop/closing";
+import { ActionForm } from "@/components/action-form";
+import { reopenShopAction } from "@/app/business/closing-actions";
 import { ShopNav } from "./shop-nav";
 
 export default function ShopLayout({
@@ -30,6 +36,9 @@ async function ShopHeader({ params }: { params: Promise<{ businessId: string }> 
   const { businessId } = await params;
   const { business, role } = await requireShopAccess(businessId);
   const status = business.status;
+  const [settings] = await db.select({ closedUntil: businessSettings.closedUntil }).from(businessSettings).where(eq(businessSettings.businessId, businessId));
+  const closedUntil = settings?.closedUntil ?? null;
+  const closed = isClosedNow(closedUntil, systemClock());
 
   return (
     <div className="space-y-4">
@@ -45,6 +54,17 @@ async function ShopHeader({ params }: { params: Promise<{ businessId: string }> 
           {role === "ADMIN" ? " · viewing as admin" : role === "STAFF" ? " · Staff" : ""}
         </span>
       </div>
+      {closed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <p>
+            <strong>Closed for new bookings</strong> until {formatIstDateTime(closedUntil!)}. Customers can&apos;t book a pickup before
+            then. Bookings already made stay booked.
+          </p>
+          {can(role, "shop.closeForAWhile") && (
+            <ActionForm action={reopenShopAction.bind(null, businessId)} submitLabel="Reopen now" pendingLabel="Reopening…" variant="secondary" className="flex items-center gap-2" />
+          )}
+        </div>
+      )}
       {status === "PENDING_APPROVAL" && (
         <Banner>
           Your shop is waiting for RYDER approval. You can finish your profile and add vehicles now — customers will see

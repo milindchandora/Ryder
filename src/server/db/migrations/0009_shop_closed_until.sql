@@ -1,0 +1,3 @@
+ALTER TABLE "business_settings" ADD COLUMN "closed_until" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "business_settings" ADD COLUMN "closed_by_user_id" uuid;--> statement-breakpoint
+ALTER TABLE "business_settings" ADD CONSTRAINT "business_settings_closed_by_user_id_users_id_fk" FOREIGN KEY ("closed_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
