@@ -3,14 +3,14 @@
  * D-06 (rent ≥ fee) is checked here on every save, and again by a database CHECK constraint.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, count, eq, max, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/server/db";
 import { branches, vehiclePhotos, vehicleTypes, vehicles, type VehicleStatus } from "@/server/db/schema";
 import { parseRupeesToPaise, type Paise } from "@/lib/money";
 import { MIN_RENT_BELOW_FEE, rentCoversFee } from "@/server/domain/pricing/rent";
 import { cleanDepositDocument, type DepositKind } from "@/server/domain/pricing/deposit";
-import { normalizeRegistration } from "@/server/domain/shop/rules";
+import { normalizeRegistration, parseRegistrationList } from "@/server/domain/shop/rules";
 import { detectImageExt, type PhotoStorage } from "@/server/integrations/storage";
 import type { Result } from "./shops";
 
@@ -181,18 +181,41 @@ export async function updateVehicle(
   vehicleId: string,
   input: VehicleInput,
   now: Date,
+  /** Also give every other vehicle of the same model in this shop the same prices, fee, minimum and deposit. */
+  opts: { applyToSameModel?: boolean } = {},
 ): Promise<Result> {
   const parsed = parseVehicleInput(input, now);
   if (!parsed.ok) return parsed;
   const problem = await checkTypeAndRegistration(db, parsed.value, vehicleId);
   if (problem) return fail(problem);
   try {
-    const updated = await db
-      .update(vehicles)
-      .set({ ...parsed.value, updatedAt: now })
-      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
-      .returning({ id: vehicles.id });
-    return updated.length ? { ok: true } : fail("Vehicle not found.");
+    return await db.transaction(async (tx): Promise<Result> => {
+      // Same-model vehicles are found from the vehicle as it was (what the owner saw on the page).
+      const siblings = opts.applyToSameModel ? await sameModelVehicles(tx, businessId, vehicleId) : [];
+      const updated = await tx
+        .update(vehicles)
+        .set({ ...parsed.value, updatedAt: now })
+        .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+        .returning({ id: vehicles.id });
+      if (!updated.length) return fail("Vehicle not found.");
+      if (siblings.length) {
+        const p = parsed.value;
+        await tx
+          .update(vehicles)
+          .set({
+            hourlyPricePaise: p.hourlyPricePaise,
+            dayPricePaise: p.dayPricePaise,
+            reservationFeePaise: p.reservationFeePaise,
+            minDurationHours: p.minDurationHours,
+            depositKind: p.depositKind,
+            securityDepositPaise: p.securityDepositPaise,
+            depositDocument: p.depositDocument,
+            updatedAt: now,
+          })
+          .where(and(eq(vehicles.businessId, businessId), inArray(vehicles.id, siblings.map((v) => v.id))));
+      }
+      return { ok: true };
+    });
   } catch (e) {
     if (isUniqueViolation(e)) return fail("A vehicle with this registration number is already listed on RYDER.");
     throw e;
@@ -293,4 +316,80 @@ export async function getVehicle(db: Db, businessId: string, vehicleId: string) 
 
 export async function listEnabledVehicleTypes(db: Db) {
   return db.select().from(vehicleTypes).where(eq(vehicleTypes.isEnabled, true)).orderBy(asc(vehicleTypes.name));
+}
+
+// ─── Several vehicles of the same model ──────────────────────────────────────
+
+type DbOrTx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Other vehicles in this shop with the same type, brand and model (ignoring case). */
+export async function sameModelVehicles(db: DbOrTx, businessId: string, vehicleId: string) {
+  const [v] = await db.select().from(vehicles).where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId))).limit(1);
+  if (!v) return [];
+  return db
+    .select({ id: vehicles.id, registrationNumber: vehicles.registrationNumber })
+    .from(vehicles)
+    .where(
+      and(
+        eq(vehicles.businessId, businessId),
+        ne(vehicles.id, vehicleId),
+        eq(vehicles.vehicleTypeId, v.vehicleTypeId),
+        sql`lower(${vehicles.brand}) = lower(${v.brand})`,
+        sql`lower(${vehicles.model}) = lower(${v.model})`,
+      ),
+    )
+    .orderBy(asc(vehicles.registrationNumber));
+}
+
+/**
+ * Adds one or more vehicles of the same model at once: same details and prices, one registration number each.
+ * All or nothing — if any number is invalid or already on RYDER, none are added.
+ */
+export async function createVehicles(
+  db: Db,
+  businessId: string,
+  input: VehicleInput,
+  registrationText: string,
+  now: Date,
+): Promise<Result<{ vehicleIds: string[] }>> {
+  const list = parseRegistrationList(registrationText);
+  if (!list.ok) return fail(list.error);
+  const parsed = parseVehicleInput({ ...input, registrationNumber: list.registrations[0] }, now);
+  if (!parsed.ok) return parsed;
+  const problem = await checkTypeAndRegistration(db, parsed.value);
+  if (problem) return fail(problem);
+  const taken = await db
+    .select({ reg: vehicles.registrationNumber })
+    .from(vehicles)
+    .where(inArray(vehicles.registrationNumber, list.registrations));
+  if (taken.length) return fail(`Already listed on RYDER: ${taken.map((t) => t.reg).join(", ")}.`);
+
+  const [branch] = await db.select({ id: branches.id }).from(branches).where(eq(branches.businessId, businessId)).limit(1);
+  if (!branch) return fail("Complete the shop profile first.");
+  try {
+    const rows = await db
+      .insert(vehicles)
+      .values(list.registrations.map((registrationNumber) => ({ ...parsed.value, registrationNumber, businessId, branchId: branch.id })))
+      .returning({ id: vehicles.id });
+    return { ok: true, vehicleIds: rows.map((r) => r.id) };
+  } catch (e) {
+    if (isUniqueViolation(e)) return fail("One of these registration numbers is already listed on RYDER.");
+    throw e;
+  }
+}
+
+/** "Add another like this": copies a vehicle's photos (as new files) to the new vehicles. */
+export async function copyVehiclePhotos(db: Db, storage: PhotoStorage, businessId: string, fromVehicleId: string, toVehicleIds: string[]) {
+  const from = await getVehicle(db, businessId, fromVehicleId);
+  if (!from) return;
+  for (const to of toVehicleIds) {
+    for (const [i, p] of from.photos.entries()) {
+      const bytes = await storage.get(p.storageKey);
+      const ext = bytes && detectImageExt(bytes);
+      if (!bytes || !ext) continue;
+      const storageKey = `vehicles/${to}/${randomUUID()}.${ext}`;
+      await storage.put(storageKey, bytes);
+      await db.insert(vehiclePhotos).values({ vehicleId: to, storageKey, position: i });
+    }
+  }
 }

@@ -3,7 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { businesses, businessSettings, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
 import { authorizeShopAction } from "@/server/shops/access";
 import { approveShop, registerShop, rejectShop, setLateCharge, type SignupInput } from "@/server/shops/shops";
-import { createVehicle, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
+import { copyVehiclePhotos, createVehicle, createVehicles, getVehicle, sameModelVehicles, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
+import type { PhotoStorage } from "@/server/integrations/storage";
 import { addStaff, removeStaff } from "@/server/shops/staff";
 import { MIN_RENT_BELOW_FEE } from "@/server/domain/pricing/rent";
 import { createTestDb, resetDb } from "./helpers";
@@ -202,3 +203,77 @@ describe("permissions on the server (§6)", () => {
     expect((await authorizeShopAction(db, owner, businessId, "shop.view")).ok).toBe(true);
   });
 });
+
+describe("several vehicles of the same model", () => {
+  it("adds many at once from pasted registration numbers — all or nothing", async () => {
+    const { businessId } = await approvedShop();
+    const r = await createVehicles(db, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002, GJ06AB0003", NOW);
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.vehicleIds).toHaveLength(3);
+    const rows = await db.select().from(vehicles).where(eq(vehicles.businessId, businessId));
+    expect(rows.map((v) => v.registrationNumber).sort()).toEqual(["GJ06AB0001", "GJ06AB0002", "GJ06AB0003"]);
+    expect(new Set(rows.map((v) => v.hourlyPricePaise))).toEqual(new Set([6000]));
+
+    // One number already listed → nothing is added.
+    const again = await createVehicles(db, businessId, vehicle(), "GJ06AB0004\nGJ06AB0002", NOW);
+    expect(again).toMatchObject({ ok: false, error: expect.stringContaining("GJ06AB0002") });
+    expect(await db.select().from(vehicles).where(eq(vehicles.businessId, businessId))).toHaveLength(3);
+  });
+
+  it("finds same-model vehicles (case ignored) and can update all their prices in one save", async () => {
+    const { businessId } = await approvedShop();
+    const r = await createVehicles(db, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002", NOW);
+    if (!r.ok) throw new Error(r.error);
+    const other = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0003", model: "ACTIVA 6g" }), NOW);
+    const different = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0009", model: "Jupiter" }), NOW);
+    if (!other.ok || !different.ok) throw new Error("setup");
+    const [first] = r.vehicleIds;
+    expect((await sameModelVehicles(db, businessId, first)).map((v) => v.registrationNumber)).toEqual(["GJ06AB0002", "GJ06AB0003"]);
+
+    // Without the tick box only this vehicle changes.
+    await updateVehicle(db, businessId, first, vehicle({ registrationNumber: "GJ06AB0001", hourlyPrice: "70" }), NOW);
+    expect((await db.select().from(vehicles).where(eq(vehicles.registrationNumber, "GJ06AB0002")))[0].hourlyPricePaise).toBe(6000);
+
+    // With it, every same-model vehicle gets the prices, fee, minimum and deposit — not the other model.
+    const res = await updateVehicle(
+      db, businessId, first,
+      vehicle({ registrationNumber: "GJ06AB0001", hourlyPrice: "80", dayPrice: "600", depositKind: "DOCUMENT", depositDocument: "Original Aadhaar" }),
+      NOW, { applyToSameModel: true },
+    );
+    expect(res).toEqual({ ok: true });
+    const all = await db.select().from(vehicles).where(eq(vehicles.businessId, businessId));
+    for (const v of all.filter((v) => v.model.toLowerCase() === "activa 6g")) {
+      expect(v).toMatchObject({ hourlyPricePaise: 8000, dayPricePaise: 60000, depositKind: "DOCUMENT", depositDocument: "Original Aadhaar", securityDepositPaise: 0 });
+    }
+    expect(all.find((v) => v.model === "Jupiter")).toMatchObject({ hourlyPricePaise: 6000, depositKind: "MONEY" });
+    // Registration numbers are never copied.
+    expect(new Set(all.map((v) => v.registrationNumber)).size).toBe(4);
+  });
+
+  it("copies photos as new files to the new vehicles", async () => {
+    const { businessId } = await approvedShop();
+    const src = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0001" }), NOW);
+    if (!src.ok) throw new Error(src.error);
+    const files = new Map<string, Uint8Array>();
+    const storage: PhotoStorage = {
+      async put(k, b) { files.set(k, b); },
+      async get(k) { return files.get(k) ?? null; },
+      async delete(k) { files.delete(k); },
+    };
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const { addVehiclePhoto } = await import("@/server/shops/vehicles");
+    expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg)).toEqual({ ok: true });
+
+    const copies = await createVehicles(db, businessId, vehicle(), "GJ06AB0002\nGJ06AB0003", NOW);
+    if (!copies.ok) throw new Error(copies.error);
+    await copyVehiclePhotos(db, storage, businessId, src.vehicleId, copies.vehicleIds);
+    for (const id of copies.vehicleIds) {
+      const v = await getVehicle(db, businessId, id);
+      expect(v?.photos).toHaveLength(1);
+      expect(v?.photos[0].storageKey.startsWith(`vehicles/${id}/`)).toBe(true);
+    }
+    expect(files.size).toBe(3); // the original + one own copy per new vehicle
+  });
+});
+

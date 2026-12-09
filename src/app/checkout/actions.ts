@@ -8,17 +8,23 @@ import { bookings, payments } from "@/server/db/schema";
 import { getCurrentUser } from "@/server/auth/dal";
 import type { FormState } from "@/components/action-form";
 import { bookingDeps } from "@/server/bookings";
-import { processPayment, saveCustomerName, startCheckout } from "@/server/bookings/checkout";
+import { processPayment, saveCustomerName, startCheckoutAny } from "@/server/bookings/checkout";
 import { getKeySecret, verifyCheckoutSignature } from "@/server/integrations/razorpay";
 
-/** "Reserve" on a search result: 5-minute hold + Razorpay order, then the checkout page. */
-export async function reserveAction(vehicleId: string, startIso: string, endIso: string, returnTo: string): Promise<FormState> {
+/**
+ * "Reserve" on a search result: 5-minute hold + Razorpay order, then the checkout page.
+ * `vehicleIds` = the identical vehicles behind one card; the first free one is held (every rule is re-checked).
+ */
+export async function reserveAction(vehicleIds: string[], startIso: string, endIso: string, returnTo: string): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(returnTo.startsWith("/") ? returnTo : "/search")}`);
   const start = new Date(startIso);
   const end = new Date(endIso);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return { error: "Choose the times again." };
-  const r = await startCheckout(bookingDeps(), { customerId: user.id, vehicleId, start, end });
+  if (!Array.isArray(vehicleIds) || !vehicleIds.every((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))) {
+    return { error: "Choose the vehicle again." };
+  }
+  const r = await startCheckoutAny(bookingDeps(), { customerId: user.id, vehicleIds, start, end });
   if (!r.ok) return { error: r.error };
   redirect(`/checkout/${r.bookingId}`);
 }

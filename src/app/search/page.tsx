@@ -14,6 +14,7 @@ import { addIstDays, formatIstDate, formatIstDateTime, istDateHourToUtc, istDate
 import { suggestSearchTimes } from "@/server/domain/availability/suggest";
 import { formatPaise } from "@/lib/money";
 import { reserveAction } from "@/app/checkout/actions";
+import { groupIdenticalVehicles } from "@/server/domain/availability/group";
 
 export const metadata = { title: "Find a vehicle · RYDER" };
 
@@ -131,9 +132,14 @@ async function Results({ searchParams }: Props) {
           </div>
         ) : (
           <ul className="mt-6 grid gap-4 md:grid-cols-2">
-            {results.map((r) => (
-              <li key={r.vehicleId} className="rounded-xl border border-neutral-200 p-4">
-                <p className="font-semibold">{r.brand} {r.model}</p>
+            {groupIdenticalVehicles(results).map((r) => (
+              <li key={r.vehicleIds[0]} className="rounded-xl border border-neutral-200 p-4">
+                <p className="font-semibold">
+                  {r.brand} {r.model}
+                  {r.vehicleIds.length > 1 && (
+                    <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800">{r.vehicleIds.length} available</span>
+                  )}
+                </p>
                 <p className="text-sm text-neutral-600">{r.typeName} · {r.shopName}, {r.area} · {r.hours} h</p>
                 <div className="mt-3">
                   <FeeBreakdown rentPaise={r.rentPaise} reservationFeePaise={r.reservationFeePaise} deposit={r} />
@@ -142,7 +148,7 @@ async function Results({ searchParams }: Props) {
                   <p className="mt-2 text-xs text-neutral-600">Late return: {formatPaise(r.latePerQuarterPaise)} for every 15 minutes late.</p>
                 )}
                 <ActionForm
-                  action={reserveAction.bind(null, r.vehicleId, start.toISOString(), end.toISOString(), `/search?${query}`)}
+                  action={reserveAction.bind(null, r.vehicleIds, start.toISOString(), end.toISOString(), `/search?${query}`)}
                   submitLabel={`Reserve — pay ${formatPaise(r.reservationFeePaise)}*`}
                   pendingLabel="Reserving…"
                   className="mt-3"

@@ -8,7 +8,8 @@ import { db } from "@/server/db";
 import { can, isShopEditable } from "@/server/domain/shop/rules";
 import { minimumRentPaise } from "@/server/domain/pricing/rent";
 import { getShopDetails } from "@/server/shops/shops";
-import { PHOTO_LIMITS, getVehicle, listEnabledVehicleTypes } from "@/server/shops/vehicles";
+import { PHOTO_LIMITS, getVehicle, listEnabledVehicleTypes, sameModelVehicles } from "@/server/shops/vehicles";
+import { BUTTON } from "@/components/styles";
 import { photoUrl } from "@/server/integrations/storage";
 import { formatPaise } from "@/lib/money";
 import { addPhotoAction, removePhotoAction, setVehicleStatusAction, updateVehicleAction } from "@/app/business/actions";
@@ -31,11 +32,12 @@ export default function VehiclePage(props: Props) {
 async function VehicleDetail({ params, searchParams }: Props) {
   const { businessId, vehicleId } = await params;
   const { role, business } = await requireShopAccess(businessId);
-  const [found, shop, types, { created }] = await Promise.all([
+  const [found, shop, types, { created }, sameModel] = await Promise.all([
     getVehicle(db, businessId, vehicleId),
     getShopDetails(db, businessId),
     listEnabledVehicleTypes(db),
     searchParams,
+    sameModelVehicles(db, businessId, vehicleId),
   ]);
   if (!found || !shop) {
     return (
@@ -50,9 +52,16 @@ async function VehicleDetail({ params, searchParams }: Props) {
 
   return (
     <div className="space-y-6">
-      <Link href={`/business/${businessId}/vehicles`} className="text-sm text-neutral-600 hover:underline">
-        ← Vehicles
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href={`/business/${businessId}/vehicles`} className="text-sm text-neutral-600 hover:underline">
+          ← Vehicles
+        </Link>
+        {canEdit && (
+          <Link href={`/business/${businessId}/vehicles/new?copy=${v.id}`} className={BUTTON.secondary}>
+            + Add another like this
+          </Link>
+        )}
+      </div>
       {created && <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">Vehicle saved. Add a few photos so customers can see it.</p>}
 
       <Card title="Photos">
@@ -96,6 +105,15 @@ async function VehicleDetail({ params, searchParams }: Props) {
           <Card title="Details and prices">
             <ActionForm action={updateVehicleAction.bind(null, businessId, vehicleId)} submitLabel="Save changes">
               <VehicleFields types={types} vehicle={v} defaultFeePaise={shop.settings.defaultReservationFeePaise} />
+              {sameModel.length > 0 && (
+                <label className="flex items-start gap-2 rounded-lg bg-sky-50 p-3 text-sm text-sky-900">
+                  <input type="checkbox" name="applyToSameModel" className="mt-0.5" />
+                  <span>
+                    Also use these prices, reservation fee, minimum hours and deposit for the other {sameModel.length} {v.brand} {v.model}
+                    {" "}({sameModel.map((s) => s.registrationNumber).join(", ")}).
+                  </span>
+                </label>
+              )}
             </ActionForm>
             <p className="text-xs text-neutral-500">
               Minimum rent now: {formatPaise(minimumRentPaise(v))} for {v.minDurationHours} h. Price changes never affect

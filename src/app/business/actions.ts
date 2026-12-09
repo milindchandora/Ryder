@@ -18,7 +18,8 @@ import {
 } from "@/server/shops/shops";
 import {
   addVehiclePhoto,
-  createVehicle,
+  copyVehiclePhotos,
+  createVehicles,
   removeVehiclePhoto,
   setVehicleStatus,
   updateVehicle,
@@ -128,16 +129,25 @@ export async function setLateChargeAction(businessId: string, _prev: FormState, 
 
 // ─── Vehicles (owner/admin) ───────────────────────────────────────────────────
 
-export async function createVehicleAction(businessId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+/** Adds one vehicle, or several of the same model (one registration number per line). `copyFrom` also copies photos. */
+export async function createVehicleAction(businessId: string, copyFrom: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const auth = await authorizeShop(businessId, "vehicle.edit");
   if (!auth.ok) return { error: auth.error };
-  const result = await createVehicle(db, businessId, vehicleFromForm(fd), systemClock());
+  const result = await createVehicles(db, businessId, vehicleFromForm(fd), str(fd, "registrationNumbers"), systemClock());
   if (!result.ok) return { error: result.error };
-  redirect(`/business/${businessId}/vehicles/${result.vehicleId}?created=1`);
+  if (copyFrom) await copyVehiclePhotos(db, getPhotoStorage(), businessId, copyFrom, result.vehicleIds);
+  if (result.vehicleIds.length === 1) redirect(`/business/${businessId}/vehicles/${result.vehicleIds[0]}?created=1`);
+  redirect(`/business/${businessId}/vehicles?added=${result.vehicleIds.length}`);
 }
 
 export async function updateVehicleAction(businessId: string, vehicleId: string, _prev: FormState, fd: FormData) {
-  return run(businessId, "vehicle.edit", () => updateVehicle(db, businessId, vehicleId, vehicleFromForm(fd), systemClock()));
+  const applyToSameModel = fd.get("applyToSameModel") === "on";
+  return run(
+    businessId,
+    "vehicle.edit",
+    () => updateVehicle(db, businessId, vehicleId, vehicleFromForm(fd), systemClock(), { applyToSameModel }),
+    applyToSameModel ? "Saved — prices updated on every vehicle of this model." : "Saved.",
+  );
 }
 
 export async function setVehicleStatusAction(businessId: string, vehicleId: string, _prev: FormState, fd: FormData) {

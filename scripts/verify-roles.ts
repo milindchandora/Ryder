@@ -6,9 +6,9 @@
  */
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { businesses, sessions, users } from "../src/server/db/schema";
+import { blocks, businesses, sessions, users } from "../src/server/db/schema";
 import { createSession } from "../src/server/auth/session";
-import { addIstDays, istDateOf } from "../src/lib/time";
+import { istDateOf } from "../src/lib/time";
 
 const base = process.argv[2] ?? "http://localhost:3100";
 const CUSTOMER_PHONE = "+919111111111";
@@ -23,7 +23,7 @@ const roles = {
 type Check = [keyof typeof roles | "guest", string, string | null, string | null];
 
 // [role, path, text that MUST appear, text that must NOT appear]
-function checks(shop: string): Check[] {
+function checks(shop: string, demoBlockDay: string): Check[] {
   const b = `/business/${shop}`;
   return [
     ["guest", "/", "Rent a bike or scooter", null],
@@ -44,7 +44,7 @@ function checks(shop: string): Check[] {
     ["staff", `${b}/vehicles`, "Activa", "Add vehicle"],
     ["staff", `${b}/calendar`, "Tap a free hour", null],
     ["customer", `${b}/calendar`, null, "Tap a free hour"],
-    ["owner", `${b}/calendar?date=${addIstDays(istDateOf(new Date()), 1)}`, "Demo walk-in customer", null],
+    ["owner", `${b}/calendar?date=${demoBlockDay}`, "Demo walk-in customer", null],
     ["staff", `${b}/bookings`, "Waiting for your answer", null],
     ["owner", b, "Close for:", "Closed for new bookings"],
     ["staff", b, "Close for:", null],
@@ -83,9 +83,13 @@ async function main() {
 
   const [shop] = await db.select().from(businesses).where(eq(businesses.name, "Demo Rentals"));
   if (!shop) throw new Error("Demo shop missing — run npm run db:seed");
+  // The seed puts a demo walk-in block on "tomorrow" as of the day it ran; look up its real day.
+  const [demoBlock] = await db.select().from(blocks).where(eq(blocks.note, "Demo walk-in customer"));
+  if (!demoBlock) throw new Error("Demo walk-in block missing — run npm run db:seed");
+  const demoBlockDay = istDateOf(demoBlock.startAt);
 
   let failed = 0;
-  for (const [role, path, mustHave, mustNotHave] of checks(shop.id)) {
+  for (const [role, path, mustHave, mustNotHave] of checks(shop.id, demoBlockDay)) {
     const res = await fetch(base + path, {
       headers: role === "guest" ? {} : { cookie: cookies[role] },
       redirect: "manual",

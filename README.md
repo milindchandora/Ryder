@@ -12,11 +12,11 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
-| **Customers** | Search every shop for today or tomorrow · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
+| **Customers** | Search every shop for today or tomorrow · identical vehicles of a shop shown as one card ("3 available") · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
 | **Everyone** | Phone + OTP login, no passwords |
 
 ## Engineering highlights
@@ -41,7 +41,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 135 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 164 tests: unit + integration against a real PostgreSQL database
 npm run verify:roles    # 33 HTTP checks: each role can open only its own pages
 ```
 

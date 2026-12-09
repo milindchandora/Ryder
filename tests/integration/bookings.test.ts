@@ -16,7 +16,8 @@ import {
 import { approveShop, registerShop } from "@/server/shops/shops";
 import { createVehicle } from "@/server/shops/vehicles";
 import { createHold } from "@/server/availability/occupancy";
-import { processPayment, startCheckout } from "@/server/bookings/checkout";
+import { processPayment, startCheckout, startCheckoutAny } from "@/server/bookings/checkout";
+import { createVehicles } from "@/server/shops/vehicles";
 import { acceptBooking, declineBooking, markPickup, markReturn } from "@/server/bookings/shop-actions";
 import { deliverSms, sweep } from "@/server/bookings/sweeper";
 import type { BookingDeps } from "@/server/bookings/core";
@@ -474,3 +475,34 @@ describe("reminders and alerts", () => {
     expect(rows.every((r) => r.status === "SENT" && r.attempts === 2)).toBe(true);
   });
 });
+
+describe("one card for several identical vehicles", () => {
+  it("each customer gets a different free vehicle; when all are taken the next one is told", async () => {
+    const [type] = await db.select().from(vehicleTypes);
+    const more = await createVehicles(
+      db, businessId,
+      { vehicleTypeId: type.id, brand: "Honda", model: "Activa", registrationNumber: "", modelYear: "", description: "", hourlyPrice: "60", dayPrice: "500", reservationFee: "100", minDurationHours: "2", securityDeposit: "1000" },
+      "GJ06AA0102",
+      new Date(NOW),
+    );
+    if (!more.ok) throw new Error(more.error);
+    const ids = [vehicleId, ...more.vehicleIds];
+    const people = await db.insert(users).values([{ phone: "+919000000411" }, { phone: "+919000000412" }, { phone: "+919000000413" }]).returning();
+
+    const results = await Promise.all(
+      people.map((p) => startCheckoutAny(deps, { customerId: p.id, vehicleIds: ids, start: at(TODAY, 12), end: at(TODAY, 15) })),
+    );
+    const ok = results.filter((r) => r.ok);
+    expect(ok).toHaveLength(2);
+    expect(results.filter((r) => !r.ok)).toHaveLength(1);
+    const held = await Promise.all(ok.map(async (r) => (r.ok ? (await booking(r.bookingId)).vehicleId : "")));
+    expect(new Set(held)).toEqual(new Set(ids));
+  });
+
+  it("a rule problem (e.g. pickup in the past) is reported straight away, not retried on every vehicle", async () => {
+    const r = await startCheckoutAny(deps, { customerId, vehicleIds: [vehicleId, vehicleId], start: at(TODAY, 9), end: at(TODAY, 12) });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("passed") });
+    expect(gateway.orders.size).toBe(0);
+  });
+});
+

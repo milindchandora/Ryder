@@ -8,18 +8,19 @@ import { formatPaise } from "@/lib/money";
 import { BUTTON } from "@/components/styles";
 import { VEHICLE_STATUS_LABEL } from "./vehicle-fields";
 
-type Props = { params: Promise<{ businessId: string }> };
+type Props = { params: Promise<{ businessId: string }>; searchParams: Promise<{ added?: string }> };
 
-export default function VehiclesPage({ params }: Props) {
+export default function VehiclesPage(props: Props) {
   return (
     <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
-      <Vehicles params={params} />
+      <Vehicles {...props} />
     </Suspense>
   );
 }
 
-async function Vehicles({ params }: Props) {
+async function Vehicles({ params, searchParams }: Props) {
   const { businessId } = await params;
+  const added = Number((await searchParams).added) || 0;
   const { role, business } = await requireShopAccess(businessId);
   const rows = await listVehicles(db, businessId);
   const canEdit = can(role, "vehicle.edit") && isShopEditable(business.status);
@@ -27,6 +28,11 @@ async function Vehicles({ params }: Props) {
 
   return (
     <div className="space-y-4">
+      {added > 1 && (
+        <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          {added} vehicles added. Customers see vehicles of the same model as one listing with how many are free.
+        </p>
+      )}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Vehicles ({rows.length})</h2>
         {canEdit && (

@@ -75,3 +75,24 @@ export function normalizeRegistration(input: string): string | null {
   const reg = input.toUpperCase().replace(/[\s.\-]/g, "");
   return /^[A-Z0-9]{6,11}$/.test(reg) && /\d/.test(reg) && /[A-Z]/.test(reg) ? reg : null;
 }
+
+/** At most this many vehicles of the same model can be added in one go. */
+export const MAX_VEHICLES_AT_ONCE = 20;
+
+/**
+ * Several registration numbers pasted at once (one per line, or separated by commas) to add many vehicles of
+ * the same model. Spaces inside a number are allowed ("GJ 06 AB 1234").
+ */
+export function parseRegistrationList(text: string): { ok: true; registrations: string[] } | { ok: false; error: string } {
+  const parts = text.split(/[\n,;]+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return { ok: false, error: "Enter the registration number." };
+  if (parts.length > MAX_VEHICLES_AT_ONCE) return { ok: false, error: `Add up to ${MAX_VEHICLES_AT_ONCE} vehicles at a time.` };
+  const registrations: string[] = [];
+  for (const p of parts) {
+    const reg = normalizeRegistration(p);
+    if (!reg) return { ok: false, error: `“${p}” isn't a valid registration number (e.g. GJ06AB1234).` };
+    if (registrations.includes(reg)) return { ok: false, error: `${reg} is in the list twice.` };
+    registrations.push(reg);
+  }
+  return { ok: true, registrations };
+}

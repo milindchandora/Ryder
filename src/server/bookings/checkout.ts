@@ -30,9 +30,9 @@ function isExclusionViolation(e: unknown): boolean {
 export async function startCheckout(
   deps: BookingDeps,
   input: { customerId: string; vehicleId: string; start: Date; end: Date },
-): Promise<{ ok: true; bookingId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; bookingId: string } | { ok: false; error: string; reason?: string }> {
   const hold = await createHold({ db: deps.db, clock: deps.clock }, input);
-  if (!hold.ok) return { ok: false, error: hold.error };
+  if (!hold.ok) return { ok: false, error: hold.error, reason: hold.reason };
   const [booking] = await deps.db.select().from(bookings).where(eq(bookings.id, hold.bookingId));
 
   try {
@@ -50,6 +50,31 @@ export async function startCheckout(
     );
     return { ok: false, error: "Payment couldn't be started. Please try again in a moment." };
   }
+}
+
+/** At most this many same-model vehicles are tried for one "Reserve". */
+export const MAX_VEHICLES_PER_RESERVE = 50;
+
+/**
+ * "Reserve" on a card that stands for several identical vehicles: hold the first one that is still free.
+ * The database still guarantees no double booking; if two customers race for the last one, one gets
+ * "slot no longer available".
+ */
+export async function startCheckoutAny(
+  deps: BookingDeps,
+  input: { customerId: string; vehicleIds: string[]; start: Date; end: Date },
+): Promise<{ ok: true; bookingId: string } | { ok: false; error: string }> {
+  const ids = [...new Set(input.vehicleIds)].slice(0, MAX_VEHICLES_PER_RESERVE);
+  if (ids.length === 0) return { ok: false, error: "Choose a vehicle." };
+  let last: { ok: false; error: string } = { ok: false, error: "This vehicle is no longer available for these times." };
+  for (const vehicleId of ids) {
+    const r = await startCheckout(deps, { customerId: input.customerId, vehicleId, start: input.start, end: input.end });
+    if (r.ok) return r;
+    last = { ok: false, error: r.error };
+    // Only "taken" means another identical vehicle may still be free; any other problem applies to all of them.
+    if (r.reason !== "SLOT_TAKEN") return last;
+  }
+  return last;
 }
 
 type Processed = "IGNORED" | "ALREADY_DONE" | "FAILED" | "RELEASED" | "PENDING_ACCEPTANCE" | "CONFIRMED" | "CAPTURE_FAILED";

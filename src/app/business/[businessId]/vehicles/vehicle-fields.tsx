@@ -10,13 +10,19 @@ type VehicleType = typeof vehicleTypes.$inferSelect;
 /** Vehicle form fields. Prices are typed in rupees and stored as paise. */
 export function VehicleFields({
   types,
-  vehicle,
+  vehicle: editing,
+  copyFrom,
   defaultFeePaise,
 }: {
   types: VehicleType[];
+  /** Editing this vehicle. */
   vehicle?: Vehicle;
+  /** Adding new vehicles that start as a copy of this one (everything except the registration number). */
+  copyFrom?: Vehicle;
   defaultFeePaise: number;
 }) {
+  const vehicle = editing ?? copyFrom;
+  const adding = !editing;
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -37,15 +43,27 @@ export function VehicleFields({
         </Field>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Registration number">
-          <TextInput
-            name="registrationNumber"
-            required
-            placeholder="GJ06AB1234"
-            className="uppercase"
-            defaultValue={vehicle?.registrationNumber}
-          />
-        </Field>
+        {adding ? (
+          <Field label="Registration number" hint="Several of the same model? Put one registration number per line — each becomes its own vehicle with these details.">
+            <textarea
+              name="registrationNumbers"
+              required
+              rows={3}
+              placeholder={"GJ06AB1234\nGJ06AB1235"}
+              className={`${inputClass} uppercase`}
+            />
+          </Field>
+        ) : (
+          <Field label="Registration number">
+            <TextInput
+              name="registrationNumber"
+              required
+              placeholder="GJ06AB1234"
+              className="uppercase"
+              defaultValue={vehicle?.registrationNumber}
+            />
+          </Field>
+        )}
         <Field label="Model year (optional)">
           <TextInput name="modelYear" inputMode="numeric" placeholder="2023" defaultValue={vehicle?.modelYear ?? ""} />
         </Field>
