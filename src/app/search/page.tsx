@@ -9,7 +9,8 @@ import { BUTTON } from "@/components/styles";
 import { db } from "@/server/db";
 import { cities, vehicleTypes } from "@/server/db/schema";
 import { searchAvailableVehicles } from "@/server/availability/search";
-import { addIstDays, formatIstDate, istDateHourToUtc, istDateOf, isIstDate, systemClock, toIstParts } from "@/lib/time";
+import { addIstDays, formatIstDate, istDateHourToUtc, istDateOf, isIstDate, systemClock } from "@/lib/time";
+import { suggestSearchTimes } from "@/server/domain/availability/suggest";
 import { formatPaise } from "@/lib/money";
 import { reserveAction } from "@/app/checkout/actions";
 
@@ -44,12 +45,11 @@ async function Results({ searchParams }: Props) {
   const now = systemClock();
   const today = istDateOf(now);
   const tomorrow = addIstDays(today, 1);
-  const nextHour = Math.min(23, toIstParts(now).hour + 1);
-
-  const day = sp.day === tomorrow ? tomorrow : today;
-  const from = toHour(sp.from, day === today ? nextHour : 10);
-  const until = sp.until && isIstDate(sp.until) && sp.until >= day && sp.until <= addIstDays(day, 6) ? sp.until : day;
-  const to = toHour(sp.to, Math.min(24, from + 3));
+  const chosenFrom = toHour(sp.from, -1);
+  const suggested = suggestSearchTimes(now, sp.day, chosenFrom >= 0 && chosenFrom <= 23 ? chosenFrom : undefined);
+  const { day, from } = suggested;
+  const until = sp.until && isIstDate(sp.until) && sp.until >= day && sp.until <= addIstDays(day, 6) ? sp.until : suggested.until;
+  const to = sp.until === until ? toHour(sp.to, suggested.to) : suggested.to;
 
   const [city] = await db.select().from(cities).where(eq(cities.isActive, true)).orderBy(asc(cities.name)).limit(1);
   const types = await db.select().from(vehicleTypes).where(eq(vehicleTypes.isEnabled, true)).orderBy(asc(vehicleTypes.name));

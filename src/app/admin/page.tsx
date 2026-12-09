@@ -132,7 +132,10 @@ async function AdminHome() {
               <tr>
                 <th className="px-4 py-2 font-medium">Shop</th>
                 <th className="px-4 py-2 font-medium">State</th>
-                <th className="px-4 py-2 font-medium">Booking requests</th>
+                <th className="px-4 py-2 font-medium">
+                  How bookings are confirmed
+                  <span className="block text-xs font-normal text-neutral-500">Ask the owner, then save</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-200">
@@ -151,13 +154,14 @@ async function AdminHome() {
                     {s.acceptMode ? (
                       <ActionForm
                         action={setAcceptModeAction.bind(null, s.id)}
-                        submitLabel="Set"
+                        submitLabel="Save"
+                        pendingLabel="Saving…"
                         variant="secondary"
                         className="flex items-center gap-2"
                       >
-                        <select name="mode" defaultValue={s.acceptMode} className={`${inputClass} !w-44 !py-1 text-sm`}>
-                          <option value="MANUAL">Shop accepts each</option>
-                          <option value="AUTO">Auto-confirm</option>
+                        <select name="mode" defaultValue={s.acceptMode} className={`${inputClass} !w-64 !py-1 text-sm`}>
+                          <option value="MANUAL">Shop confirms each booking (10 min)</option>
+                          <option value="AUTO">Confirmed instantly after payment</option>
                         </select>
                       </ActionForm>
                     ) : (
