@@ -58,10 +58,10 @@ async function ShopHeader({ params }: { params: Promise<{ businessId: string }> 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           <p>
             <strong>Closed for new bookings</strong> until {formatIstDateTime(closedUntil!)}. Customers can&apos;t book a pickup before
-            then. Bookings already made stay booked.
+            then. Bookings already made stay booked. It opens again by itself.
           </p>
           {can(role, "shop.closeForAWhile") && (
-            <ActionForm action={reopenShopAction.bind(null, businessId)} submitLabel="Reopen now" pendingLabel="Reopening…" variant="secondary" className="flex items-center gap-2" />
+            <ActionForm action={reopenShopAction.bind(null, businessId)} submitLabel="Open now" pendingLabel="Opening…" variant="secondary" className="flex items-center gap-2" />
           )}
         </div>
       )}

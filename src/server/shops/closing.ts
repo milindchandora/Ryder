@@ -1,15 +1,18 @@
-/** D-41: close the shop for a while / reopen it. Callers check `shop.closeForAWhile` first. */
+/** D-41: the "Open for bookings" switch. Callers check `shop.closeForAWhile` first. */
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import { bookings, businessSettings, openingHours } from "@/server/db/schema";
-import { closeUntil, CLOSE_OPTIONS, type CloseOption } from "@/server/domain/shop/closing";
+import { closeUntil } from "@/server/domain/shop/closing";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 
-export async function closeShopForAWhile(db: Db, businessId: string, userId: string, option: string, now: Date) {
-  if (!CLOSE_OPTIONS.includes(option as CloseOption)) return { ok: false as const, error: "Choose how long to close." };
+async function loadHours(db: Db, businessId: string): Promise<DayHours[]> {
   const rows = await db.select().from(openingHours).where(eq(openingHours.businessId, businessId));
-  const hours = rows.map((r) => ({ weekday: r.weekday as DayHours["weekday"], openMinute: r.openMinute, closeMinute: r.closeMinute }));
-  const until = closeUntil(option as CloseOption, now, hours);
+  return rows.map((r) => ({ weekday: r.weekday as DayHours["weekday"], openMinute: r.openMinute, closeMinute: r.closeMinute }));
+}
+
+/** Switch off: no new bookings until the end of the current (or next) opening hours. */
+export async function closeShop(db: Db, businessId: string, userId: string, now: Date) {
+  const until = closeUntil(now, await loadHours(db, businessId));
   await db
     .update(businessSettings)
     .set({ closedUntil: until, closedByUserId: userId, updatedAt: now })

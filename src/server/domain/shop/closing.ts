@@ -1,31 +1,42 @@
 /**
- * D-41: "Close for a while" — the shop stops taking new bookings for a few hours with one click.
- * Bookings already made stay booked. It reopens on its own at the chosen time, or earlier with "Reopen now".
+ * D-41 (changed 2026-12-10): one "Open for bookings" switch.
+ * Turning it off stops new bookings until the end of the shop's current opening hours — or, if today's
+ * hours are over, until the end of its next opening hours (e.g. tomorrow's). It then turns itself back on,
+ * so a forgotten switch never keeps the shop closed for days. Bookings already made stay booked.
  * Pure: no database or framework code.
  */
-import { istDateMinuteToUtc, istDateOf, istMinuteOfDay, istWeekday } from "@/lib/time";
+import { addIstDays, istDateMinuteToUtc, istDateOf, istMinuteOfDay, istWeekday, type IstDate } from "@/lib/time";
 import type { DayHours } from "./opening-hours";
 
-export const CLOSE_OPTIONS = ["1h", "2h", "3h", "today"] as const;
-export type CloseOption = (typeof CLOSE_OPTIONS)[number];
+const DAYS_AHEAD = 7;
 
-export const CLOSE_OPTION_LABEL: Record<CloseOption, string> = {
-  "1h": "1 hour",
-  "2h": "2 hours",
-  "3h": "3 hours",
-  today: "Rest of today",
-};
+function hoursOn(day: IstDate, hours: DayHours[]) {
+  return hours.find((h) => h.weekday === istWeekday(istDateMinuteToUtc(day, 12 * 60)));
+}
 
-/**
- * When the shop reopens for this option. "Rest of today" = today's closing time,
- * or midnight if the shop has no hours today or has already closed.
- */
-export function closeUntil(option: CloseOption, now: Date, hours: DayHours[]): Date {
-  if (option !== "today") return new Date(now.getTime() + Number(option.slice(0, -1)) * 3600_000);
+/** When the switch turns itself back on: the end of the current (or next) opening hours. */
+export function closeUntil(now: Date, hours: DayHours[]): Date {
   const today = istDateOf(now);
-  const h = hours.find((d) => d.weekday === istWeekday(now));
-  const close = h && h.closeMinute > istMinuteOfDay(now) ? h.closeMinute : 24 * 60;
-  return istDateMinuteToUtc(today, close);
+  const minute = istMinuteOfDay(now);
+  for (let d = 0; d <= DAYS_AHEAD; d++) {
+    const day = addIstDays(today, d);
+    const h = hoursOn(day, hours);
+    if (h && (d > 0 || h.closeMinute > minute)) return istDateMinuteToUtc(day, h.closeMinute);
+  }
+  return new Date(now.getTime() + 24 * 3600_000); // no opening hours at all: one day
+}
+
+/** The first opening time at or after `t` — when customers can pick up again after a close. */
+export function nextOpeningAfter(t: Date, hours: DayHours[]): Date | null {
+  const first = istDateOf(t);
+  for (let d = 0; d <= DAYS_AHEAD; d++) {
+    const day = addIstDays(first, d);
+    const h = hoursOn(day, hours);
+    if (!h) continue;
+    const open = istDateMinuteToUtc(day, h.openMinute);
+    if (open.getTime() >= t.getTime()) return open;
+  }
+  return null;
 }
 
 export function isClosedNow(closedUntil: Date | null, now: Date): closedUntil is Date {

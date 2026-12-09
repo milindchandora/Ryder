@@ -4,10 +4,10 @@
  * Usage: start the app (npm run build && npx next start -p 3100), then:
  *   npx tsx --env-file=.env.local scripts/verify-roles.ts http://localhost:3100
  */
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { blocks, businesses, sessions, users } from "../src/server/db/schema";
-import { createSession } from "../src/server/auth/session";
+import { blocks, businesses, users } from "../src/server/db/schema";
+import { createSession, deleteSessionByToken } from "../src/server/auth/session";
 import { istDateOf } from "../src/lib/time";
 
 const base = process.argv[2] ?? "http://localhost:3100";
@@ -46,9 +46,9 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["customer", `${b}/calendar`, null, "Tap a free hour"],
     ["owner", `${b}/calendar?date=${demoBlockDay}`, "Demo walk-in customer", null],
     ["staff", `${b}/bookings`, "Waiting for your answer", null],
-    ["owner", b, "Close for:", "Closed for new bookings"],
-    ["staff", b, "Close for:", null],
-    ["customer", b, null, "Close for:"],
+    ["owner", b, "Open for bookings", "Closed for new bookings"],
+    ["staff", b, "Open for bookings", null],
+    ["customer", b, null, "Open for bookings"],
     ["customer", `${b}/bookings`, null, "Waiting for your answer"],
     ["guest", "/bookings", "/login?next=%2Fbookings", "No bookings yet"],
     ["customer", "/bookings", "My bookings", null],
@@ -72,12 +72,12 @@ function checks(shop: string, demoBlockDay: string): Check[] {
 async function main() {
   await db.insert(users).values({ phone: CUSTOMER_PHONE }).onConflictDoNothing();
   const cookies: Record<string, string> = {};
-  const userIds: string[] = [];
+  const tokens: string[] = [];
   for (const [role, phone] of Object.entries(roles)) {
     const [u] = await db.select().from(users).where(eq(users.phone, phone));
     if (!u) throw new Error(`No user for ${role} (${phone}) — run npm run db:seed`);
-    userIds.push(u.id);
     const { token } = await createSession(db, u.id, new Date());
+    tokens.push(token);
     cookies[role] = `ryder_session=${token}`;
   }
 
@@ -100,7 +100,8 @@ async function main() {
     console.log(`${ok ? "PASS" : "FAIL"}  ${role.padEnd(8)} ${path.replace(shop.id, ":shop").padEnd(26)} (HTTP ${res.status})`);
   }
 
-  await db.delete(sessions).where(inArray(sessions.userId, userIds));
+  // Only the sessions this script made — never log out a real browser of the same user.
+  for (const t of tokens) await deleteSessionByToken(db, t);
   await db.delete(users).where(eq(users.phone, CUSTOMER_PHONE));
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll role checks passed");
   process.exit(failed ? 1 : 0);

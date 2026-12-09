@@ -11,12 +11,12 @@ import { listMembers } from "@/server/shops/staff";
 import { formatPaise } from "@/lib/money";
 import { directionsUrl } from "@/server/domain/shop/maps";
 import { countPendingRequests } from "@/server/bookings/queries";
-import { ActionForm } from "@/components/action-form";
-import { CLOSE_OPTIONS, CLOSE_OPTION_LABEL, isClosedNow } from "@/server/domain/shop/closing";
+import { closeUntil, isClosedNow, nextOpeningAfter } from "@/server/domain/shop/closing";
 import { pickupsWhileClosed } from "@/server/shops/closing";
 import { isShopEditable } from "@/server/domain/shop/rules";
 import { formatIstDateTime, systemClock } from "@/lib/time";
-import { closeShopAction } from "@/app/business/closing-actions";
+import { closeShopAction, reopenShopAction } from "@/app/business/closing-actions";
+import { OpenSwitch } from "@/app/business/open-switch";
 
 type Props = { params: Promise<{ businessId: string }> };
 
@@ -42,6 +42,10 @@ async function Overview({ params }: Props) {
   const now = systemClock();
   const closed = isClosedNow(shop.settings.closedUntil, now);
   const stillBooked = closed ? await pickupsWhileClosed(db, businessId, now, shop.settings.closedUntil!) : 0;
+  // Closed: customers can pick up again from the next opening after the switch turns itself back on.
+  const reopensAt = closed ? nextOpeningAfter(shop.settings.closedUntil!, shop.hours) : null;
+  // Open: switching off would stop new bookings until this time.
+  const wouldCloseUntil = closeUntil(now, shop.hours);
   const canClose = can(role, "shop.closeForAWhile") && isShopEditable(business.status);
   const active = vehicleRows.filter((r) => r.vehicle.status === "ACTIVE").length;
   const isOwner = can(role, "shop.editProfile");
@@ -62,38 +66,36 @@ async function Overview({ params }: Props) {
       )}
       {canClose && (
         <div className="rounded-xl border border-neutral-200 p-5 md:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="font-semibold">
                 {closed ? (
-                  <span className="text-red-700">● Closed for new bookings until {formatIstDateTime(shop.settings.closedUntil!)}</span>
+                  <span className="text-red-700">● Closed for new bookings</span>
                 ) : (
-                  <span className="text-green-700">● Open — taking bookings</span>
+                  <span className="text-green-700">● Open for bookings</span>
                 )}
               </h2>
               <p className="text-sm text-neutral-600">
-                {closed
-                  ? stillBooked > 0
-                    ? `${stillBooked} booking${stillBooked > 1 ? "s" : ""} already made for this time stay booked — please keep them.`
-                    : "Reopen any time from the red banner above."
-                  : "Need a break? Stop new bookings for a while with one tap. Bookings already made stay booked."}
+                {closed ? (
+                  <>
+                    Customers can&apos;t book a pickup before {formatIstDateTime(shop.settings.closedUntil!)}.
+                    {reopensAt && <> Opens again by itself for pickups from {formatIstDateTime(reopensAt)}.</>}
+                    {stillBooked > 0 &&
+                      ` ${stillBooked} booking${stillBooked > 1 ? "s" : ""} already made for this time stay booked — please keep them.`}
+                  </>
+                ) : (
+                  <>
+                    Customers can book. The shop closes on its own at your closing time. Need to close early? Turn this off —
+                    no new bookings until {formatIstDateTime(wouldCloseUntil)}. Bookings already made stay booked.
+                  </>
+                )}
               </p>
             </div>
-            {!closed && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-neutral-600">Close for:</span>
-                {CLOSE_OPTIONS.map((o) => (
-                  <ActionForm
-                    key={o}
-                    action={closeShopAction.bind(null, businessId, o)}
-                    submitLabel={CLOSE_OPTION_LABEL[o]}
-                    pendingLabel="Closing…"
-                    variant="secondary"
-                    className=""
-                  />
-                ))}
-              </div>
-            )}
+            <OpenSwitch
+              open={!closed}
+              closeAction={closeShopAction.bind(null, businessId)}
+              openAction={reopenShopAction.bind(null, businessId)}
+            />
           </div>
         </div>
       )}
