@@ -1,13 +1,14 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
 import { ActionForm } from "@/components/action-form";
 import { FeeBreakdown } from "@/components/fee-breakdown";
 import { inputClass } from "@/components/fields";
 import { BUTTON } from "@/components/styles";
 import { db } from "@/server/db";
-import { cities, vehicleTypes } from "@/server/db/schema";
+import { branches, businesses, cities, openingHours, vehicleTypes } from "@/server/db/schema";
+import { summarizeHours, type DayHours } from "@/server/domain/shop/opening-hours";
 import { searchAvailableVehicles } from "@/server/availability/search";
 import { addIstDays, formatIstDate, istDateHourToUtc, istDateOf, isIstDate, systemClock } from "@/lib/time";
 import { suggestSearchTimes } from "@/server/domain/availability/suggest";
@@ -45,15 +46,24 @@ async function Results({ searchParams }: Props) {
   const now = systemClock();
   const today = istDateOf(now);
   const tomorrow = addIstDays(today, 1);
-  const chosenFrom = toHour(sp.from, -1);
-  const suggested = suggestSearchTimes(now, sp.day, chosenFrom >= 0 && chosenFrom <= 23 ? chosenFrom : undefined);
-  const { day, from } = suggested;
-  const until = sp.until && isIstDate(sp.until) && sp.until >= day && sp.until <= addIstDays(day, 6) ? sp.until : suggested.until;
-  const to = sp.until === until ? toHour(sp.to, suggested.to) : suggested.to;
-
   const [city] = await db.select().from(cities).where(eq(cities.isActive, true)).orderBy(asc(cities.name)).limit(1);
   const types = await db.select().from(vehicleTypes).where(eq(vehicleTypes.isEnabled, true)).orderBy(asc(vehicleTypes.name));
   if (!city) return <p className="mt-6">RYDER isn&apos;t live in any city yet.</p>;
+
+  // Opening hours of every shop customers can book in this city, so suggestions land when shops are open.
+  const shopHours = await db
+    .select({ shop: businesses.name, weekday: openingHours.weekday, openMinute: openingHours.openMinute, closeMinute: openingHours.closeMinute })
+    .from(openingHours)
+    .innerJoin(businesses, eq(businesses.id, openingHours.businessId))
+    .innerJoin(branches, eq(branches.businessId, businesses.id))
+    .where(and(eq(branches.cityId, city.id), inArray(businesses.status, ["TRIAL", "ACTIVE", "GRACE"])));
+  const allHours = shopHours.map((h) => ({ ...h, weekday: h.weekday as DayHours["weekday"] }));
+
+  const chosenFrom = toHour(sp.from, -1);
+  const suggested = suggestSearchTimes(now, sp.day, chosenFrom >= 0 && chosenFrom <= 23 ? chosenFrom : undefined, allHours);
+  const { day, from } = suggested;
+  const until = sp.until && isIstDate(sp.until) && sp.until >= day && sp.until <= addIstDays(day, 6) ? sp.until : suggested.until;
+  const to = sp.until === until ? toHour(sp.to, suggested.to) : suggested.to;
 
   const start = istDateHourToUtc(day, from);
   const end = istDateHourToUtc(until, to);
@@ -62,6 +72,7 @@ async function Results({ searchParams }: Props) {
   const query = new URLSearchParams({ day, from: String(from), until, to: String(to), ...(sp.type ? { type: sp.type } : {}) });
 
   const hours = Array.from({ length: 24 }, (_, h) => h);
+  const byShop = Map.groupBy(allHours, (h) => h.shop);
   return (
     <>
       <form className="mt-4 grid gap-3 rounded-xl border border-neutral-200 p-4 sm:grid-cols-5" method="get">
@@ -101,9 +112,19 @@ async function Results({ searchParams }: Props) {
         end <= start ? (
           <p className="mt-6 text-sm text-red-600">The return must be after the pickup.</p>
         ) : results.length === 0 ? (
-          <p className="mt-6 text-sm text-neutral-600">
-            Nothing free for these times. Shops only take bookings within their opening hours, for today or tomorrow, in whole hours — try other times.
-          </p>
+          <div className="mt-6 text-sm text-neutral-600">
+            <p>
+              Nothing free for these times. Pickup and return must both be while the shop is open, the pickup must be today or
+              tomorrow, and each vehicle has a minimum number of hours.
+            </p>
+            {byShop.size > 0 && (
+              <ul className="mt-2 list-disc pl-5">
+                {[...byShop].map(([shop, h]) => (
+                  <li key={shop}>{shop}: open {summarizeHours(h)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : (
           <ul className="mt-6 grid gap-4 md:grid-cols-2">
             {results.map((r) => (

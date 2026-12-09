@@ -51,6 +51,10 @@ describe("opening hours (D-13)", () => {
   it("requires close after open", () => {
     expect(parseDayHours("08:00", "21:00")).toEqual({ openMinute: 480, closeMinute: 1260 });
     expect(typeof parseDayHours("21:00", "08:00")).toBe("string");
+    // Closing at 00:00 means midnight at the end of the day.
+    expect(parseDayHours("08:00", "00:00")).toEqual({ openMinute: 480, closeMinute: 1440 });
+    expect(parseDayHours("00:00", "00:00")).toEqual({ openMinute: 0, closeMinute: 1440 });
+    expect(parseDayHours("08:00", "24:00")).toEqual({ openMinute: 480, closeMinute: 1440 });
     expect(typeof parseDayHours("09:00", "09:00")).toBe("string");
   });
   it("summarizes a week", () => {

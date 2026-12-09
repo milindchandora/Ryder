@@ -3,7 +3,8 @@
  * Worked out as real moments, so late at night they roll over to the next date
  * (e.g. at 23:10 → pickup 00:00 tomorrow, return 03:00 tomorrow).
  */
-import { addIstDays, istDateHourToUtc, istDateOf, toIstParts, type IstDate } from "@/lib/time";
+import { addIstDays, istDateHourToUtc, istDateOf, istWeekday, toIstParts, type IstDate } from "@/lib/time";
+import type { DayHours } from "@/server/domain/shop/opening-hours";
 
 export const SUGGESTED_RENTAL_HOURS = 3;
 const HOUR = 3600_000;
@@ -24,15 +25,52 @@ export function suggestReturn(day: IstDate, from: number, hours = SUGGESTED_RENT
 }
 
 /**
- * The form's starting values. `chosenDay`/`chosenFrom` are what the customer already picked (if anything);
- * a pickup day other than today/tomorrow is ignored.
+ * The earliest whole hour on `date`, not before `fromHour`, at which at least one shop is open and still
+ * has room for `minHours` before closing. `hours` = opening hours of every shop in the city.
  */
-export function suggestSearchTimes(now: Date, chosenDay?: string, chosenFrom?: number): SuggestedTimes {
+export function firstOpenHour(date: IstDate, fromHour: number, hours: DayHours[], minHours = 1): number | null {
+  const weekday = istWeekday(istDateHourToUtc(date, 12));
+  const today = hours.filter((h) => h.weekday === weekday);
+  for (let h = Math.max(0, fromHour); h <= 23; h++) {
+    if (today.some((d) => d.openMinute <= h * 60 && (h + minHours) * 60 <= d.closeMinute)) return h;
+  }
+  return null;
+}
+
+/** Latest closing time (in whole hours) among shops open at `hour` on `date`. */
+function latestCloseHour(date: IstDate, hour: number, hours: DayHours[]): number | null {
+  const weekday = istWeekday(istDateHourToUtc(date, 12));
+  const closes = hours.filter((d) => d.weekday === weekday && d.openMinute <= hour * 60 && hour * 60 < d.closeMinute).map((d) => Math.floor(d.closeMinute / 60));
+  return closes.length ? Math.max(...closes) : null;
+}
+
+/**
+ * The form's starting values. `chosenDay`/`chosenFrom` are what the customer already picked (if anything);
+ * a pickup day other than today/tomorrow is ignored. With `hours` (the shops' opening hours), a pickup the
+ * customer didn't choose is moved to the first hour a shop is open (today, else tomorrow), and the return
+ * is kept inside that shop's hours.
+ */
+export function suggestSearchTimes(now: Date, chosenDay?: string, chosenFrom?: number, hours?: DayHours[]): SuggestedTimes {
   const today = istDateOf(now);
   const tomorrow = addIstDays(today, 1);
   const next = suggestPickup(now);
-  const day = chosenDay === today || chosenDay === tomorrow ? chosenDay : next.date;
-  const from = chosenFrom ?? (day === next.date ? next.hour : 10);
+  let day = chosenDay === today || chosenDay === tomorrow ? chosenDay : next.date;
+  let from = chosenFrom ?? (day === next.date ? next.hour : 10);
+
+  if (chosenFrom === undefined && hours?.length) {
+    const earliest = (d: IstDate) => firstOpenHour(d, d === next.date ? next.hour : d === today ? 24 : 0, hours, 2);
+    const sameDay = earliest(day);
+    if (sameDay !== null) from = sameDay;
+    else if (chosenDay === undefined && day !== tomorrow && earliest(tomorrow) !== null) {
+      day = tomorrow;
+      from = earliest(tomorrow)!;
+    }
+  }
+
   const back = suggestReturn(day, from);
-  return { day, from, until: back.date, to: back.hour };
+  const close = hours?.length ? latestCloseHour(day, from, hours) : null;
+  // Keep the return inside the shop's hours (a return at 24:00 is shown as 00:00 the next day).
+  const to = close !== null && (back.date !== day || back.hour > close) ? close : null;
+  if (to === null) return { day, from, until: back.date, to: back.hour };
+  return to === 24 ? { day, from, until: addIstDays(day, 1), to: 0 } : { day, from, until: day, to };
 }

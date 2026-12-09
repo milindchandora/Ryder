@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
+import { AcceptModeSelect } from "./accept-mode-select";
 import { ActionForm } from "@/components/action-form";
-import { inputClass } from "@/components/fields";
 import { requireAdmin } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import {
@@ -134,7 +134,7 @@ async function AdminHome() {
                 <th className="px-4 py-2 font-medium">State</th>
                 <th className="px-4 py-2 font-medium">
                   How bookings are confirmed
-                  <span className="block text-xs font-normal text-neutral-500">Ask the owner, then save</span>
+                  <span className="block text-xs font-normal text-neutral-500">Ask the owner. Changes save automatically.</span>
                 </th>
               </tr>
             </thead>
@@ -152,18 +152,7 @@ async function AdminHome() {
                   <td className="px-4 py-2">{STATUS_LABEL[s.status]}</td>
                   <td className="px-4 py-2">
                     {s.acceptMode ? (
-                      <ActionForm
-                        action={setAcceptModeAction.bind(null, s.id)}
-                        submitLabel="Save"
-                        pendingLabel="Saving…"
-                        variant="secondary"
-                        className="flex items-center gap-2"
-                      >
-                        <select name="mode" defaultValue={s.acceptMode} className={`${inputClass} !w-64 !py-1 text-sm`}>
-                          <option value="MANUAL">Shop confirms each booking (10 min)</option>
-                          <option value="AUTO">Confirmed instantly after payment</option>
-                        </select>
-                      </ActionForm>
+                      <AcceptModeSelect initial={s.acceptMode} save={setAcceptModeAction.bind(null, s.id)} />
                     ) : (
                       "—"
                     )}

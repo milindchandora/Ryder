@@ -1,6 +1,6 @@
 /**
  * Opening hours in 24-hour format (D-13). Stored as minutes after IST midnight.
- * A weekday with no entry is closed. Closing time 24:00 means "open until midnight".
+ * A weekday with no entry is closed. Closing time 24:00 (typed as 00:00 or 24:00) means "open until midnight".
  * Overnight hours (e.g. 20:00–02:00) are not supported.
  */
 
@@ -50,8 +50,11 @@ export function parseDayHours(open: string, close: string): { openMinute: number
   const openMinute = parseHhmm(open);
   const closeMinute = parseHhmm(close);
   if (openMinute === null || closeMinute === null) return "Use 24-hour format, e.g. 08:00 and 21:00.";
-  if (!isValidDayHours(openMinute, closeMinute)) return "Closing time must be after opening time.";
-  return { openMinute, closeMinute };
+  // A closing time of 00:00 means midnight at the end of the day (e.g. 08:00–00:00, or 00:00–00:00 = all day).
+  const closeAt = closeMinute === 0 ? 24 * 60 : closeMinute;
+  if (closeAt < openMinute) return "Closing time must be after opening time. Shops open past midnight should close at 00:00 for now.";
+  if (!isValidDayHours(openMinute, closeAt)) return "Closing time must be after opening time.";
+  return { openMinute, closeMinute: closeAt };
 }
 
 /** "Mon–Sat 08:00–21:00 · Sun closed" style summary. */
