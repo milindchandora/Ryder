@@ -1,16 +1,18 @@
 import { formatPaise } from "@/lib/money";
+import { describeDeposit, type Deposit } from "@/server/domain/pricing/deposit";
 
 /** D-05: the price breakdown with the reservation fee marked * and its footnote. Amounts always come from data. */
 export function FeeBreakdown({
   rentPaise,
   reservationFeePaise,
-  securityDepositPaise,
+  deposit,
   waitDiscountPaise = 0,
   feeLabel = "Reservation fee (pay now)",
 }: {
   rentPaise: number;
   reservationFeePaise: number;
-  securityDepositPaise: number;
+  /** D-42: money or a document, from the vehicle/booking. */
+  deposit: Deposit;
   waitDiscountPaise?: number;
   feeLabel?: string;
 }) {
@@ -22,7 +24,7 @@ export function FeeBreakdown({
         <Line label={feeLabel} value={`${formatPaise(reservationFeePaise)}*`} strong />
         {waitDiscountPaise > 0 && <Line label="Discount for waiting" value={`−${formatPaise(waitDiscountPaise)}`} />}
         <Line label="Balance (pay at shop)" value={formatPaise(balance)} />
-        <Line label="Security deposit (at shop, returned)" value={formatPaise(securityDepositPaise)} />
+        <Line label="Security deposit (at shop)" value={describeDeposit(deposit)} />
       </dl>
       <p className="mt-2 text-xs text-neutral-500">*Reservation fee is set by the rental shop and is deducted from your total rent.</p>
     </div>

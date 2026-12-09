@@ -44,7 +44,7 @@ async function Checkout({ params }: Props) {
         <p className="text-sm text-neutral-600">{ctx.shop.name}, {ctx.branch.area} · {formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
       </div>
       <div className="rounded-xl border border-neutral-200 p-4">
-        <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} securityDepositPaise={b.securityDepositPaise} />
+        <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} deposit={b} />
         {ctx.lateRule && <p className="mt-3 text-xs text-neutral-600">{ctx.lateRule}.</p>}
         <p className="mt-1 text-xs text-neutral-600">Bring your ID and driving licence; the shop checks them at pickup.</p>
       </div>

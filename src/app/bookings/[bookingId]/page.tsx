@@ -66,7 +66,7 @@ async function Booking({ params }: Props) {
         <FeeBreakdown
           rentPaise={b.rentPaise}
           reservationFeePaise={b.reservationFeePaise}
-          securityDepositPaise={b.securityDepositPaise}
+          deposit={b}
           waitDiscountPaise={b.waitDiscountPaise}
           feeLabel={payment?.status === "CAPTURED" ? "Reservation fee (paid)" : "Reservation fee"}
         />

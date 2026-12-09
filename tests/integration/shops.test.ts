@@ -112,6 +112,27 @@ describe("vehicles and the rent ≥ fee rule (D-06)", () => {
     expect(v).toMatchObject({ registrationNumber: "GJ06AB1234", hourlyPricePaise: 6000, dayPricePaise: 50000, reservationFeePaise: 10000, securityDepositPaise: 100000, status: "ACTIVE" });
   });
 
+  it("deposit: money or a document the customer leaves at the shop (D-42)", async () => {
+    const { businessId } = await approvedShop();
+    const r = await createVehicle(db, businessId, vehicle({ depositKind: "DOCUMENT", depositDocument: " Original  college ID ", securityDeposit: "5000" }), NOW);
+    if (!r.ok) throw new Error(r.error);
+    const [v] = await db.select().from(vehicles).where(eq(vehicles.id, r.vehicleId));
+    // A document deposit never also stores money.
+    expect(v).toMatchObject({ depositKind: "DOCUMENT", depositDocument: "Original college ID", securityDepositPaise: 0 });
+
+    expect(await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB9999", depositKind: "DOCUMENT", depositDocument: "" }), NOW)).toMatchObject({ ok: false });
+
+    // Switching back to money clears the document.
+    expect(await updateVehicle(db, businessId, r.vehicleId, vehicle({ depositKind: "MONEY", securityDeposit: "750", depositDocument: "ignored" }), NOW)).toEqual({ ok: true });
+    const [m] = await db.select().from(vehicles).where(eq(vehicles.id, r.vehicleId));
+    expect(m).toMatchObject({ depositKind: "MONEY", depositDocument: null, securityDepositPaise: 75000 });
+
+    // Database backstop: a document deposit with money too is refused.
+    await expect(
+      db.update(vehicles).set({ depositKind: "DOCUMENT", depositDocument: "Aadhaar", securityDepositPaise: 100 }).where(eq(vehicles.id, r.vehicleId)),
+    ).rejects.toThrow();
+  });
+
   it("blocks saving when minimum rent is below the fee — in code and in the database", async () => {
     const { businessId } = await approvedShop();
     expect(await createVehicle(db, businessId, vehicle({ reservationFee: "150" }), NOW)).toEqual({ ok: false, error: MIN_RENT_BELOW_FEE });

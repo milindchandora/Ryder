@@ -71,6 +71,13 @@
       "when": 1796839548122,
       "tag": "0009_shop_closed_until",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796840492677,
+      "tag": "0010_deposit_kind",
+      "breakpoints": true
     }
   ]
 }

@@ -34,6 +34,8 @@ export type SearchResult = {
   rentPaise: number;
   reservationFeePaise: number;
   securityDepositPaise: number;
+  depositKind: "MONEY" | "DOCUMENT";
+  depositDocument: string | null;
   /** Late charge per started 15 minutes, or null if the shop has it off. */
   latePerQuarterPaise: number | null;
 };
@@ -111,6 +113,8 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       rentPaise: rentForHours(c.hours, c.vehicle),
       reservationFeePaise: c.vehicle.reservationFeePaise,
       securityDepositPaise: c.vehicle.securityDepositPaise,
+      depositKind: c.vehicle.depositKind,
+      depositDocument: c.vehicle.depositDocument,
       latePerQuarterPaise: c.settings.lateChargeEnabled ? latePerQuarterPaise(c.vehicle.hourlyPricePaise, c.settings.lateChargePercent) : null,
     }));
 }

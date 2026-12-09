@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { bookings, businessSettings, payments, users, vehicleOccupancy } from "@/server/db/schema";
 import { createHold } from "@/server/availability/occupancy";
 import { SMS } from "@/server/integrations/sms/templates";
+import { describeDeposit } from "@/server/domain/pricing/deposit";
 import {
   loadBookingContext,
   paymentFor,
@@ -177,7 +178,7 @@ export async function captureAndConfirm(
       tx,
       ctx.customer.phone,
       "customerConfirmed",
-      SMS.customerConfirmed.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }, ctx.lateRule),
+      SMS.customerConfirmed.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }, ctx.lateRule, describeDeposit(b)),
       b.id,
     );
     if (from === "HOLD") {

@@ -48,7 +48,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | **Hold** | A 5-minute temporary reservation of a slot while the customer pays |
 | **Reservation fee\*** | The amount the customer pays online to reserve. Set per vehicle by the owner (default ₹100). Goes to the shop, not to RYDER. Deducted from the total rent |
 | **Balance** | Total rent − reservation fee. Paid by the customer at the shop |
-| **Security deposit** | Shown on the listing; collected and returned offline by the shop |
+| **Security deposit** | Money or a document (e.g. Aadhaar), chosen per vehicle by the owner (D-42). Shown on the listing; collected and returned offline by the shop |
 | **Accept mode** | Per-shop setting: `MANUAL` (shop accepts/declines every request) or `AUTO` (every paid request is confirmed instantly) |
 | **Hourly price / 24-hour price** | The two prices the owner enters for each vehicle |
 | **Late return charge** | 25% of the vehicle's hourly price for every started 15 minutes late. On by default; the owner can switch it off |
@@ -122,6 +122,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-39 | 2026-12-09 | **Every reservation-fee payment uses Razorpay manual capture** (MANUAL and AUTO alike) with a 30-minute capture window. AUTO captures straight after payment; MANUAL captures when the shop accepts. A payment we never capture (declined, timed out, paid after the slot was taken) is **auto-refunded by Razorpay** when the window ends; we record it as `RELEASED`. A captured fee that must be returned is refunded through the Refunds API (`REFUNDED`). Answers §15's "before building payments" question 2; question 1 (UPI with manual capture) is checked in the test account. |
 | D-40 | 2026-12-09 | **Wait discount.** If a customer returns a vehicle late and the next customer had to wait, the next customer gets **the same rate per *full* 15 minutes waited**, taken off the balance at pickup. It is capped at the late charge the shop actually collected from the late customer (minus discounts already given from it) and at the balance due. Because the late customer pays per *started* 15 minutes and the waiting customer gets back per *full* 15 minutes, the shop never pays out more than it collected. Shown to staff at pickup and to the customer on their booking. |
 | D-41 | 2026-12-09 | **"Close for a while."** The owner or staff can stop new bookings with one click for **1 h, 2 h, 3 h or the rest of today** (= today's closing time), and reopen any time. While closed, no customer can book a pickup before the reopening time; the shop disappears from search for those times and customers see when it reopens. **Bookings already made stay booked** (cancelling would need the cancellation policy, D-17); the shop is reminded how many. It reopens on its own. Opening hours: a closing time of **00:00 means midnight** at the end of the day. |
+| D-42 | 2026-12-09 | **Security deposit is the owner's choice, per vehicle:** **money** (any amount; 0 = no deposit) **or a document** the customer leaves at the shop (the owner writes which, e.g. "Original Aadhaar or college ID"). Customers see it on the listing, at checkout, on their booking and in the confirmation SMS. Copied onto each booking. Handled offline at the shop, as before (§10.6). |
 
 ---
 
@@ -318,7 +319,7 @@ late_charge  = quarters × round(hourly_price × late_charge_percent / 100)     
 Everything else waits for the cancellation policy (D-17).
 
 ### 10.6 Security deposit
-Display only; handled offline.
+Money (any amount, or none) or a document kept at the shop, chosen per vehicle by the owner (D-42). Display only; collected and returned offline.
 
 ---
 

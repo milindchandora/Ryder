@@ -10,6 +10,7 @@
  */
 import { sql } from "drizzle-orm";
 import { BOOKING_STATUSES } from "@/server/domain/booking/lifecycle";
+import { DEPOSIT_KINDS } from "@/server/domain/pricing/deposit";
 import {
   boolean,
   check,
@@ -235,6 +236,9 @@ export const openingHours = pgTable(
 
 export const vehicleStatus = pgEnum("vehicle_status", ["ACTIVE", "MAINTENANCE", "INACTIVE"]);
 
+/** D-42: the deposit is money (any amount, 0 = none) or a document left at the shop. */
+export const depositKind = pgEnum("deposit_kind", DEPOSIT_KINDS);
+
 export const vehicles = pgTable(
   "vehicles",
   {
@@ -260,6 +264,9 @@ export const vehicles = pgTable(
     reservationFeePaise: integer("reservation_fee_paise").notNull(),
     minDurationHours: integer("min_duration_hours").notNull().default(1),
     securityDepositPaise: integer("security_deposit_paise").notNull().default(0),
+    depositKind: depositKind("deposit_kind").notNull().default("MONEY"),
+    /** For DOCUMENT deposits: what the customer leaves, e.g. "Original Aadhaar or college ID". */
+    depositDocument: text("deposit_document"),
     /** Never means "booked" — availability is calculated (§7). */
     status: vehicleStatus("status").notNull().default("ACTIVE"),
     createdAt: createdAt(),
@@ -271,6 +278,10 @@ export const vehicles = pgTable(
     check("vehicles_fee_positive", sql`${t.reservationFeePaise} > 0`),
     check("vehicles_min_duration", sql`${t.minDurationHours} >= 1`),
     check("vehicles_deposit_non_negative", sql`${t.securityDepositPaise} >= 0`),
+    check(
+      "vehicles_deposit_kind",
+      sql`(${t.depositKind} = 'MONEY' AND ${t.depositDocument} IS NULL) OR (${t.depositKind} = 'DOCUMENT' AND ${t.depositDocument} IS NOT NULL AND ${t.securityDepositPaise} = 0)`,
+    ),
     // D-06 backstop: rent for the minimum duration ≥ reservation fee (§10.2 formula, see domain/pricing/rent.ts).
     check(
       "vehicles_min_rent_covers_fee",
@@ -329,6 +340,8 @@ export const bookings = pgTable(
     reservationFeePaise: integer("reservation_fee_paise").notNull(),
     balancePaise: integer("balance_paise").notNull(),
     securityDepositPaise: integer("security_deposit_paise").notNull(),
+    depositKind: depositKind("deposit_kind").notNull().default("MONEY"),
+    depositDocument: text("deposit_document"),
     acceptMode: acceptMode("accept_mode").notNull(),
     bufferMin: integer("buffer_min").notNull(),
     /** Late charge % per started 15 minutes at booking time; null = the shop had it switched off. */

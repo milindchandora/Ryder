@@ -71,6 +71,8 @@ function vehicleFromForm(fd: FormData): VehicleInput {
     "reservationFee",
     "minDurationHours",
     "securityDeposit",
+    "depositKind",
+    "depositDocument",
   ] as const;
   return Object.fromEntries(keys.map((k) => [k, str(fd, k)])) as VehicleInput;
 }

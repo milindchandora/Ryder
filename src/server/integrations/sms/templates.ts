@@ -43,9 +43,9 @@ export const SMS = {
   },
   customerConfirmed: {
     dltId: "",
-    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }, lateRule: string | null) =>
+    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }, lateRule: string | null, deposit: string) =>
       `RYDER: Confirmed! ${ride(v)} at ${shop.name}, ${when(b)}. Paid ${formatPaise(b.reservationFeePaise)}, pay ${formatPaise(b.balancePaise)} at the shop. ` +
-      `Bring your ID and licence. Directions: ${shop.directions}${lateRule ? `. ${lateRule}` : ""}`,
+      `Deposit: ${deposit}. Bring your ID and licence. Directions: ${shop.directions}${lateRule ? `. ${lateRule}` : ""}`,
   },
   customerNotConfirmed: {
     dltId: "",

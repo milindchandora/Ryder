@@ -138,6 +138,8 @@ export async function createHold(
           reservationFeePaise: v.reservationFeePaise,
           balancePaise: rent - v.reservationFeePaise,
           securityDepositPaise: v.securityDepositPaise,
+          depositKind: v.depositKind,
+          depositDocument: v.depositDocument,
           acceptMode: s.acceptMode,
           bufferMin: s.bufferMin,
           lateChargePercent: s.lateChargeEnabled ? s.lateChargePercent : null,

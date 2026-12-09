@@ -1,3 +1,4 @@
+import { DEFAULT_DEPOSIT_DOCUMENT } from "@/server/domain/pricing/deposit";
 import { Field, RupeeInput, TextInput, inputClass } from "@/components/fields";
 import type { Vehicle, vehicleTypes } from "@/server/db/schema";
 import { paiseToRupeeInput as rupees } from "@/lib/money";
@@ -74,9 +75,29 @@ export function VehicleFields({
               defaultValue={rupees(vehicle?.reservationFeePaise ?? defaultFeePaise)}
             />
           </Field>
-          <Field label="Security deposit (collected at the shop)">
-            <RupeeInput name="securityDeposit" placeholder="0" defaultValue={vehicle ? rupees(vehicle.securityDepositPaise) : ""} />
-          </Field>
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="text-sm font-medium">Security deposit (kept at the shop, returned after the ride)</legend>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <input type="radio" name="depositKind" value="MONEY" defaultChecked={(vehicle?.depositKind ?? "MONEY") === "MONEY"} />
+              <span className="w-40">Money</span>
+              <span className="w-40">
+                <RupeeInput name="securityDeposit" placeholder="0" defaultValue={vehicle && vehicle.securityDepositPaise > 0 ? rupees(vehicle.securityDepositPaise) : ""} aria-label="Deposit amount" />
+              </span>
+              <span className="text-xs text-neutral-500">Leave empty or 0 for no deposit</span>
+            </label>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <input type="radio" name="depositKind" value="DOCUMENT" defaultChecked={vehicle?.depositKind === "DOCUMENT"} />
+              <span className="w-40">A document instead</span>
+              <TextInput
+                name="depositDocument"
+                maxLength={80}
+                placeholder="e.g. Original Aadhaar or college ID"
+                defaultValue={vehicle?.depositDocument ?? DEFAULT_DEPOSIT_DOCUMENT}
+                className="!w-80"
+                aria-label="Which document the customer leaves"
+              />
+            </label>
+          </fieldset>
         </div>
       </fieldset>
 

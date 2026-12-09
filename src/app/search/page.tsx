@@ -136,7 +136,7 @@ async function Results({ searchParams }: Props) {
                 <p className="font-semibold">{r.brand} {r.model}</p>
                 <p className="text-sm text-neutral-600">{r.typeName} · {r.shopName}, {r.area} · {r.hours} h</p>
                 <div className="mt-3">
-                  <FeeBreakdown rentPaise={r.rentPaise} reservationFeePaise={r.reservationFeePaise} securityDepositPaise={r.securityDepositPaise} />
+                  <FeeBreakdown rentPaise={r.rentPaise} reservationFeePaise={r.reservationFeePaise} deposit={r} />
                 </div>
                 {r.latePerQuarterPaise !== null && (
                   <p className="mt-2 text-xs text-neutral-600">Late return: {formatPaise(r.latePerQuarterPaise)} for every 15 minutes late.</p>

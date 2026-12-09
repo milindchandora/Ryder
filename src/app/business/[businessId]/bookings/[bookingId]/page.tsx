@@ -10,6 +10,7 @@ import { loadBookingContext } from "@/server/bookings/core";
 import { lateChargeNow, waitDiscountFor, PICKUP_EARLY_MINUTES } from "@/server/bookings/shop-actions";
 import { vehicleStillOut } from "@/server/bookings/queries";
 import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
+import { describeDeposit } from "@/server/domain/pricing/deposit";
 import { formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise, paiseToRupeeInput } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
@@ -49,7 +50,7 @@ async function BookingDetail({ params }: Props) {
           <Row label="Time">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</Row>
           <Row label="Total rent">{formatPaise(b.rentPaise)}</Row>
           <Row label="Reservation fee (paid online)">{formatPaise(b.reservationFeePaise)}</Row>
-          <Row label="Security deposit (at shop)">{formatPaise(b.securityDepositPaise)}</Row>
+          <Row label="Security deposit (collect at pickup)">{describeDeposit(b)}</Row>
           {b.waitDiscountPaise > 0 && <Row label="Wait discount">−{formatPaise(b.waitDiscountPaise)}</Row>}
           <Row label="Balance to collect">{formatPaise(balanceDue)}</Row>
           {b.lateChargeCalculatedPaise !== null && (

@@ -11,6 +11,7 @@ import {
   users,
   vehicleOccupancy,
   vehicleTypes,
+  vehicles,
 } from "@/server/db/schema";
 import { approveShop, registerShop } from "@/server/shops/shops";
 import { createVehicle } from "@/server/shops/vehicles";
@@ -147,6 +148,13 @@ async function checkoutAndPay(start = at(TODAY, 12), end = at(TODAY, 15), who = 
 }
 
 describe("checkout", () => {
+  it("copies a document deposit onto the booking (D-42)", async () => {
+    await db.update(vehicles).set({ depositKind: "DOCUMENT", depositDocument: "Original Aadhaar", securityDepositPaise: 0 }).where(eq(vehicles.id, vehicleId));
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    if (!c.ok) throw new Error(c.error);
+    expect(await booking(c.bookingId)).toMatchObject({ depositKind: "DOCUMENT", depositDocument: "Original Aadhaar", securityDepositPaise: 0 });
+  });
+
   it("creates a hold and a Razorpay order for the vehicle's reservation fee", async () => {
     const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
     expect(c.ok).toBe(true);
@@ -206,6 +214,7 @@ describe("MANUAL mode", () => {
     const confirmation = sent.find((m) => m.text.includes("Confirmed!"))!;
     expect(confirmation.to).toBe("+919000000402");
     expect(confirmation.text).toContain("pay ₹80 at the shop");
+    expect(confirmation.text).toContain("Deposit: ₹1,000 (returned)");
     expect(confirmation.text).toContain("₹15 for every 15 minutes late");
     expect(confirmation.text).toContain("google.com/maps");
   });

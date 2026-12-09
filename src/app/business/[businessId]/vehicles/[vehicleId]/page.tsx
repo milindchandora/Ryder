@@ -1,3 +1,4 @@
+import { describeDeposit } from "@/server/domain/pricing/deposit";
 import { Suspense } from "react";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
@@ -110,7 +111,7 @@ async function VehicleDetail({ params, searchParams }: Props) {
             <div>24 hours: {formatPaise(v.dayPricePaise)}</div>
             <div>Minimum: {v.minDurationHours} h</div>
             <div>Reservation fee: {formatPaise(v.reservationFeePaise)}</div>
-            <div>Security deposit: {formatPaise(v.securityDepositPaise)}</div>
+            <div>Security deposit: {describeDeposit(v)}</div>
           </dl>
         </Card>
       )}

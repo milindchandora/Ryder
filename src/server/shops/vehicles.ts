@@ -9,6 +9,7 @@ import type { Db } from "@/server/db";
 import { branches, vehiclePhotos, vehicleTypes, vehicles, type VehicleStatus } from "@/server/db/schema";
 import { parseRupeesToPaise, type Paise } from "@/lib/money";
 import { MIN_RENT_BELOW_FEE, rentCoversFee } from "@/server/domain/pricing/rent";
+import { cleanDepositDocument, type DepositKind } from "@/server/domain/pricing/deposit";
 import { normalizeRegistration } from "@/server/domain/shop/rules";
 import { detectImageExt, type PhotoStorage } from "@/server/integrations/storage";
 import type { Result } from "./shops";
@@ -28,6 +29,9 @@ export type VehicleInput = {
   reservationFee: string;
   minDurationHours: string;
   securityDeposit: string;
+  /** D-42: "MONEY" (default) or "DOCUMENT". */
+  depositKind?: string;
+  depositDocument?: string;
 };
 
 const LIMITS = {
@@ -64,6 +68,8 @@ type ParsedVehicle = {
   reservationFeePaise: Paise;
   minDurationHours: number;
   securityDepositPaise: Paise;
+  depositKind: DepositKind;
+  depositDocument: string | null;
 };
 
 export function parseVehicleInput(input: VehicleInput, now: Date): Result<{ value: ParsedVehicle }> {
@@ -92,8 +98,18 @@ export function parseVehicleInput(input: VehicleInput, now: Date): Result<{ valu
   if (typeof day === "string") return fail(day);
   const fee = money(input.reservationFee, "reservation fee", LIMITS.fee);
   if (typeof fee === "string") return fail(fee);
-  const deposit = money(input.securityDeposit, "security deposit", LIMITS.deposit, true);
-  if (typeof deposit === "string") return fail(deposit);
+  const depositKind: DepositKind = input.depositKind === "DOCUMENT" ? "DOCUMENT" : "MONEY";
+  let deposit: Paise = 0;
+  let depositDocument: string | null = null;
+  if (depositKind === "MONEY") {
+    const d = money(input.securityDeposit, "security deposit", LIMITS.deposit, true);
+    if (typeof d === "string") return fail(d);
+    deposit = d;
+  } else {
+    const doc = cleanDepositDocument(input.depositDocument ?? "");
+    if (typeof doc !== "string") return fail(doc.error);
+    depositDocument = doc;
+  }
 
   const value: ParsedVehicle = {
     vehicleTypeId: base.data.vehicleTypeId,
@@ -107,6 +123,8 @@ export function parseVehicleInput(input: VehicleInput, now: Date): Result<{ valu
     reservationFeePaise: fee,
     minDurationHours,
     securityDepositPaise: deposit,
+    depositKind,
+    depositDocument,
   };
   if (!rentCoversFee(value)) return fail(MIN_RENT_BELOW_FEE);
   return { ok: true, value };
