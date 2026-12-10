@@ -72,10 +72,11 @@ describe("permissions (§6)", () => {
       expect(can("STAFF", a)).toBe(false);
     }
   });
-  it("owners can't set accept mode; admin can", () => {
+  it("owners and admin set the accept mode; staff can't (D-47)", () => {
     expect(can("OWNER", "fee.edit")).toBe(true);
-    expect(can("OWNER", "acceptMode.set")).toBe(false);
+    expect(can("OWNER", "acceptMode.set")).toBe(true);
     expect(can("ADMIN", "acceptMode.set")).toBe(true);
+    expect(can("STAFF", "acceptMode.set")).toBe(false);
   });
   it("locked, suspended and rejected shops are read-only", () => {
     expect(isShopEditable("PENDING_APPROVAL")).toBe(true);

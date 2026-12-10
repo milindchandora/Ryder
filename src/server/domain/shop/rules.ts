@@ -28,12 +28,13 @@ const OWNER_ACTIONS: ShopAction[] = [
   "fee.edit",
   "lateCharge.edit",
   "staff.manage",
+  "acceptMode.set", // D-47: owners choose automatic or manual themselves
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
   STAFF: ["shop.view", "block.manage", "booking.handle", "shop.closeForAWhile"],
   OWNER: OWNER_ACTIONS,
-  ADMIN: [...OWNER_ACTIONS, "acceptMode.set"],
+  ADMIN: OWNER_ACTIONS,
 };
 
 export function can(role: ShopRole, action: ShopAction): boolean {

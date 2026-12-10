@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { inputClass } from "@/components/fields";
 import type { FormState } from "@/components/action-form";
 
-/** Admin: how a shop's bookings are confirmed (D-15). Saves as soon as it is changed; no button. */
+/** How a shop's bookings are confirmed (D-15, D-47), for the owner and admin. Saves as soon as it is changed; no button. */
 export function AcceptModeSelect({
   initial,
   save,

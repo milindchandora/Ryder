@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { asc, count, desc, eq } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
-import { AcceptModeSelect } from "./accept-mode-select";
+import { AcceptModeSelect } from "@/components/accept-mode-select";
 import { ActionForm } from "@/components/action-form";
 import { requireAdmin } from "@/server/auth/dal";
 import { db } from "@/server/db";

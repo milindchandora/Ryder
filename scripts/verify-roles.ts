@@ -48,6 +48,8 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["owner", `${b}/calendar?date=${demoBlockDay}`, "Demo walk-in customer", null],
     ["staff", `${b}/bookings`, "Waiting for your answer", null],
     ["owner", b, "Open for bookings", "Closed for new bookings"],
+    ["owner", b, "How bookings are confirmed", null], // D-47: owners choose
+    ["staff", b, null, "How bookings are confirmed"],
     ["staff", b, "Open for bookings", null],
     ["customer", b, null, "Open for bookings"],
     ["customer", `${b}/bookings`, null, "Waiting for your answer"],

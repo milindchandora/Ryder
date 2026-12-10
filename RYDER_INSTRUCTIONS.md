@@ -83,7 +83,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-12 | **Booking window: same day or the next day only.** The pickup date must be today or tomorrow (IST). The rental itself may last longer. |
 | D-13 | Pickup and return times must be **inside the shop's opening hours**, which the owner enters in **24-hour format** (e.g. 08:00–21:00). |
 | D-14 | **No buffer between bookings** (changed 2026-12-09, was 15 min): a vehicle returned at 12:00 can be booked from 12:00. The buffer stays a per-shop setting (default 0) in case it is ever needed. |
-| D-15 | **Accept mode is chosen per shop** by admin after asking the owner: `MANUAL` or `AUTO`. Default: `MANUAL`. |
+| D-15 | **Accept mode is chosen per shop**: `MANUAL` or `AUTO`. Default: `MANUAL`. *(Changed 2026-12-11 by D-47: the owner chooses; admin can too.)* |
 | D-16 | In `MANUAL` mode the shop has **10 minutes** to accept or decline. No response → request expires and the customer is refunded. |
 | D-17 | **Cancellation policy will be added later.** Only the refund cases in §10.5 exist now. |
 
@@ -127,6 +127,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-44 | 2026-12-11 | **Who may rent.** Admin accounts can't book. A shop's owner and staff can't book their **own** shop's vehicles (they add a Block instead), but may rent from **other** shops like any customer, because login is by phone number and one number is one account. Checked on the server. In the header, shop people see **"My shop" first** and "My bookings" after it, quieter; admins see no "My bookings". |
 | D-45 | 2026-12-11 | **Pick a specific vehicle of a same-model card.** On a card with several identical vehicles the customer may choose **"Any free one"** (default) or one **registration number** (no separate photos). A picked vehicle that was just taken is not swapped for another; the customer is told and can pick again. The customer sees the vehicle number at checkout, on their booking and in SMS; the shop already sees it. |
 | D-46 | 2026-12-11 | **Light and dark theme for everyone.** A sun/moon switch in the header for customers, owners, staff and admins. The choice is remembered on that device; with no choice yet, RYDER follows the device's own setting. Design: one brand colour (deep teal) on a neutral base; dark mode swaps the colour variables, so every page follows. |
+| D-47 | 2026-12-11 | **Owners choose the accept mode themselves** (replaces "admin sets it" in D-15). In the dashboard's Booking settings the owner picks automatic or "I accept each booking"; it saves at once. Staff see it but can't change it; the admin can still set it for any shop (Admin → Shop settings). Bookings already made keep the mode they were made with (§7). |
 
 ---
 
@@ -176,7 +177,7 @@ cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · m
 | Manage subscription | – | ❌ | ✅ | ✅ |
 | Download booking PDF (also while locked) | – | ❌ | ✅ | ✅ |
 | Set **reservation fee** (shop default + per vehicle) | – | ❌ | ✅ | ✅ |
-| Set **accept mode** | – | ❌ | view only | ✅ |
+| Set **accept mode** (D-47) | – | ❌ (view only) | ✅ | ✅ |
 | Approve / suspend shops; manage plans | – | – | – | ✅ |
 
 Staff and owners only ever see their **own shop's** data. This is checked on the server for every request.
@@ -469,7 +470,7 @@ Business rules live **only** in `server/domain`, so a future mobile app can reus
 - **Lifecycle:** every allowed and forbidden transition; `MANUAL` accept / decline / 10-min timeout; `AUTO` confirms instantly; late webhook after hold expiry → refund; lock with future bookings → cancel + refund + transfer reversal.
 - **Pricing:** the §10.2 examples (3 h, 10 h cap, 26 h); late charge per started 15 minutes (§10.4 examples); minimum duration; per-vehicle reservation fee; vehicle save rejected when minimum rent < fee.
 - **Subscriptions:** trial → grace → locked on the correct IST days; locked shop can export PDF but nothing else; resubscribe restores; vehicle limit per plan (10/25/50).
-- **Permissions:** staff can't do owner actions (including fees); owners can't change accept mode; no access across shops.
+- **Permissions:** staff can't do owner actions (including fees and accept mode); no access across shops.
 
 ## 19. Definition of Done
 - [ ] Matches this file; assumptions marked `TODO(OQ-x)` or raised with the user

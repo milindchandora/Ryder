@@ -121,7 +121,7 @@ export async function rejectShop(db: Db, businessId: string): Promise<Result> {
   return updated.length ? { ok: true } : fail("Only shops waiting for approval can be rejected.");
 }
 
-/** D-15: admin sets the accept mode after asking the owner. */
+/** D-15/D-47: the owner (or admin) chooses MANUAL or AUTO. Bookings already made keep the mode they were made with. */
 export async function setAcceptMode(db: Db, businessId: string, mode: AcceptMode): Promise<Result> {
   if (mode !== "MANUAL" && mode !== "AUTO") return fail("Unknown accept mode.");
   await db

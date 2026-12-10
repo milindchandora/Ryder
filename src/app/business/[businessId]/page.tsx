@@ -17,6 +17,8 @@ import { isShopEditable } from "@/server/domain/shop/rules";
 import { formatIstDateTime, systemClock } from "@/lib/time";
 import { closeShopAction, reopenShopAction } from "@/app/business/closing-actions";
 import { OpenSwitch } from "@/app/business/open-switch";
+import { AcceptModeSelect } from "@/components/accept-mode-select";
+import { setAcceptModeAction } from "@/app/business/actions";
 
 type Props = { params: Promise<{ businessId: string }> };
 
@@ -49,6 +51,7 @@ async function Overview({ params }: Props) {
   const canClose = can(role, "shop.closeForAWhile") && isShopEditable(business.status);
   const active = vehicleRows.filter((r) => r.vehicle.status === "ACTIVE").length;
   const isOwner = can(role, "shop.editProfile");
+  const canSetMode = can(role, "acceptMode.set") && isShopEditable(business.status);
   const base = `/business/${businessId}`;
 
   return (
@@ -136,18 +139,31 @@ async function Overview({ params }: Props) {
       </Card>
 
       <Card title="Booking settings">
+        {canSetMode && (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">How bookings are confirmed</p>
+            <AcceptModeSelect initial={shop.settings.acceptMode} save={setAcceptModeAction.bind(null, businessId)} />
+            <p className="text-xs text-neutral-500">
+              {shop.settings.acceptMode === "MANUAL"
+                ? `You accept or decline each request within ${shop.settings.acceptTimeoutMin} minutes, or the customer is refunded.`
+                : "Every paid booking is confirmed at once, without waiting for you."}{" "}
+              Bookings already made keep the way they were made.
+            </p>
+          </div>
+        )}
         <dl className="space-y-1 text-sm">
-          <Row label="Requests">
-            {shop.settings.acceptMode === "MANUAL"
-              ? `You accept or decline each request (within ${shop.settings.acceptTimeoutMin} min)`
-              : "Confirmed automatically"}
-          </Row>
+          {!canSetMode && (
+            <Row label="Requests">
+              {shop.settings.acceptMode === "MANUAL"
+                ? `You accept or decline each request (within ${shop.settings.acceptTimeoutMin} min)`
+                : "Confirmed automatically"}
+            </Row>
+          )}
           <Row label="Default reservation fee">{formatPaise(shop.settings.defaultReservationFeePaise)}</Row>
           <Row label="Late return charge">
             {shop.settings.lateChargeEnabled ? `${shop.settings.lateChargePercent}% of the hourly price per started 15 min` : "Off"}
           </Row>
         </dl>
-        <p className="text-xs text-neutral-500">The request mode is set by RYDER — ask us to change it.</p>
       </Card>
     </div>
   );

@@ -15,6 +15,7 @@ import {
   updateProfile,
   type HoursInput,
   type Result,
+  setAcceptMode,
 } from "@/server/shops/shops";
 import {
   addVehiclePhoto,
@@ -30,7 +31,7 @@ import { getPhotoStorage } from "@/server/integrations/storage";
 import { isIstDate, istDateMinuteToUtc, systemClock } from "@/lib/time";
 import { createBlock, removeBlock } from "@/server/availability/occupancy";
 import { parseHhmm } from "@/server/domain/shop/opening-hours";
-import type { BlockReason } from "@/server/db/schema";
+import type { AcceptMode, BlockReason } from "@/server/db/schema";
 
 // Every action below: (1) authorizeShop — login, role, own shop, shop state; (2) validate in the service; (3) refresh.
 
@@ -115,6 +116,10 @@ export async function updateProfileAction(businessId: string, _prev: FormState, 
 
 export async function setOpeningHoursAction(businessId: string, _prev: FormState, fd: FormData) {
   return run(businessId, "shop.editProfile", () => setOpeningHours(db, businessId, hoursFromForm(fd)));
+}
+
+export async function setAcceptModeAction(businessId: string, _prev: FormState, fd: FormData) {
+  return run(businessId, "acceptMode.set", () => setAcceptMode(db, businessId, String(fd.get("mode")) as AcceptMode), "Saved.");
 }
 
 export async function setDefaultFeeAction(businessId: string, _prev: FormState, fd: FormData) {

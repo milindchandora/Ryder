@@ -180,7 +180,8 @@ describe("permissions on the server (§6)", () => {
     for (const a of ["vehicle.edit", "fee.edit", "staff.manage", "shop.editProfile"] as const) {
       expect(await authorizeShopAction(db, staff, businessId, a)).toEqual({ ok: false, reason: "FORBIDDEN" });
     }
-    expect(await authorizeShopAction(db, owner, businessId, "acceptMode.set")).toEqual({ ok: false, reason: "FORBIDDEN" });
+    expect((await authorizeShopAction(db, owner, businessId, "acceptMode.set")).ok).toBe(true); // D-47
+    expect(await authorizeShopAction(db, staff, businessId, "acceptMode.set")).toEqual({ ok: false, reason: "FORBIDDEN" });
     expect(await authorizeShopAction(db, stranger, businessId, "shop.view")).toEqual({ ok: false, reason: "NO_ACCESS" });
     expect((await authorizeShopAction(db, admin, businessId, "acceptMode.set")).ok).toBe(true);
 
