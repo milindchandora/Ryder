@@ -8,7 +8,7 @@ export async function AccountBar() {
   const user = await getCurrentUser();
   if (!user) {
     return (
-      <Link href="/login" className="rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white">
+      <Link href="/login" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark">
         Log in
       </Link>
     );
@@ -17,14 +17,21 @@ export async function AccountBar() {
   // Admins don't rent (§6), so they get no "My bookings". Shop owners and staff are RYDER's first users:
   // their shop comes first; the vehicles they rented elsewhere (D-44) come after, as a quieter link.
   return (
-    <div className="flex items-center gap-4 text-sm">
-      {user.isAdmin && <Link href="/admin" className="font-semibold underline">Admin</Link>}
-      {memberships.length > 0 && <Link href="/business" className="font-semibold underline">My shop</Link>}
-      {!user.isAdmin && <Link href="/bookings" className={memberships.length > 0 ? "text-neutral-600 underline" : "underline"}>My bookings</Link>}
-      {!user.isAdmin && memberships.length === 0 && <Link href="/business" className="underline">Register your shop</Link>}
-      <span className="text-neutral-500">{formatPhone(user.phone)}</span>
+    <div className="flex items-center gap-3 text-sm sm:gap-4">
+      {user.isAdmin && <Link href="/admin" className="font-semibold text-brand">Admin</Link>}
+      {memberships.length > 0 && <Link href="/business" className="font-semibold text-brand">My shop</Link>}
+      {!user.isAdmin && (
+        <Link href="/bookings" className={memberships.length > 0 ? "text-neutral-600 hover:text-neutral-900" : "font-semibold text-brand"}>
+          My bookings
+        </Link>
+      )}
+      {/* On phones the header keeps only what a renter needs; shop sign-up is on the home page too. */}
+      {!user.isAdmin && memberships.length === 0 && (
+        <Link href="/business" className="hidden text-neutral-600 hover:text-neutral-900 sm:inline">Register your shop</Link>
+      )}
+      <span className="hidden text-neutral-500 md:inline">{formatPhone(user.phone)}</span>
       <form action={logoutAction}>
-        <button type="submit" className="underline">Log out</button>
+        <button type="submit" className="text-neutral-600 hover:text-neutral-900">Log out</button>
       </form>
     </div>
   );

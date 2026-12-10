@@ -8,6 +8,9 @@ import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
 import { getPaymentGateway } from "@/server/integrations/razorpay";
 import { formatIstDateTime, systemClock } from "@/lib/time";
+import { eq } from "drizzle-orm";
+import { businessSettings } from "@/server/db/schema";
+import { CARD } from "@/components/styles";
 import { PayButton } from "./pay-button";
 
 export const metadata = { title: "Checkout · RYDER" };
@@ -18,7 +21,7 @@ export default function CheckoutPage({ params }: Props) {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-lg flex-1 px-6 py-8">
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
           <Checkout params={params} />
         </Suspense>
@@ -36,25 +39,35 @@ async function Checkout({ params }: Props) {
   if (b.status !== "HOLD") redirect(`/bookings/${b.id}`);
   const payment = await paymentFor(db, b.id);
   const expired = !b.holdExpiresAt || b.holdExpiresAt <= systemClock();
+  const [settings] = await db
+    .select({ acceptTimeoutMin: businessSettings.acceptTimeoutMin })
+    .from(businessSettings)
+    .where(eq(businessSettings.businessId, b.businessId));
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
-        <p className="font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
-        <p className="text-sm text-neutral-600">{ctx.shop.name}, {ctx.branch.area} · {formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
+    <div className="space-y-4">
+      <div className={`${CARD} p-5`}>
+        <p className="text-sm font-medium text-brand">Checkout</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
+        <p className="mt-1 font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
+        <p className="mt-1 text-sm text-neutral-600">{ctx.shop.name}, {ctx.branch.area}</p>
+        <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
       </div>
-      <div className="rounded-xl border border-neutral-200 p-4">
+      <div className={`${CARD} p-5`}>
         <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} deposit={b} />
         {ctx.lateRule && <p className="mt-3 text-xs text-neutral-600">{ctx.lateRule}.</p>}
         <p className="mt-1 text-xs text-neutral-600">Bring your ID and driving licence; the shop checks them at pickup.</p>
       </div>
       {expired || !payment ? (
-        <p className="text-sm text-red-600">Your 5 minutes to pay have run out. <a href="/search" className="underline">Search again</a>.</p>
+        <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+          Your time to pay has run out, so the vehicle was released.{" "}
+          <a href="/search" className="font-semibold underline">Search again</a>
+        </div>
       ) : (
-        <>
-          <p className="text-sm">
-            We&apos;re holding this vehicle for you for <Countdown until={b.holdExpiresAt!.toISOString()} doneText="0:00 — time's up" className="font-semibold" />.
+        <div className={`${CARD} space-y-3 p-5`}>
+          <p className="flex items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <span>We&apos;re holding this vehicle for you</span>
+            <Countdown until={b.holdExpiresAt!.toISOString()} doneText="0:00" className="text-lg font-bold" />
           </p>
           <PayButton
             bookingId={b.id}
@@ -68,10 +81,10 @@ async function Checkout({ params }: Props) {
           />
           <p className="text-xs text-neutral-500">
             {b.acceptMode === "MANUAL"
-              ? "After you pay, the shop has 10 minutes to confirm. If they don't, the full fee comes back to you."
+              ? `After you pay, the shop has ${settings?.acceptTimeoutMin ?? "a few"} minutes to confirm. If they don't, the full fee comes back to you.`
               : "Your booking is confirmed as soon as you pay."}
           </p>
-        </>
+        </div>
       )}
     </div>
   );

@@ -5,9 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { requestOtpAction, verifyOtpAction } from "./actions";
 
 const input =
-  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base text-neutral-900 outline-none focus:border-neutral-900";
+  "w-full rounded-lg border border-neutral-300 bg-background px-3 py-2.5 text-base text-neutral-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15";
 const button =
-  "w-full rounded-lg bg-neutral-900 px-4 py-2.5 font-medium text-white disabled:opacity-50";
+  "w-full rounded-lg bg-brand px-4 py-2.5 font-semibold text-white hover:bg-brand-dark disabled:opacity-50";
 
 export function LoginForm() {
   const next = useSearchParams().get("next") ?? "";

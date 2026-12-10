@@ -26,13 +26,14 @@ type Check = [keyof typeof roles | "guest", string, string | null, string | null
 function checks(shop: string, demoBlockDay: string): Check[] {
   const b = `/business/${shop}`;
   return [
-    ["guest", "/", "Rent a bike or scooter", null],
+    ["guest", "/", "Every rental shop near you", null],
+    ["guest", "/search", "Find a vehicle in", null],
     ["guest", "/login", "Log in to RYDER", null],
     ["guest", "/business", "/login?next=%2Fbusiness", "Your shops"],
     ["guest", "/admin", "/login?next=%2Fadmin", "Platform overview"],
     ["guest", b, "/login", "Activa"],
     ["customer", "/", "Log out", null],
-    ["customer", "/", "Find a vehicle", "Open shop dashboard"],
+    ["customer", "/", "Every rental shop near you", "Open shop dashboard"],
     ["owner", "/", "Open shop dashboard", "Register your shop"],
     ["staff", "/", "Open shop dashboard", null],
     ["admin", "/", "Open admin panel", null],

@@ -11,6 +11,7 @@ import {
   businesses,
   openingHours,
   vehicleOccupancy,
+  vehiclePhotos,
   vehicleTypes,
   vehicles,
 } from "@/server/db/schema";
@@ -39,6 +40,11 @@ export type SearchResult = {
   depositDocument: string | null;
   /** Late charge per started 15 minutes, or null if the shop has it off. */
   latePerQuarterPaise: number | null;
+  hourlyPricePaise: number;
+  dayPricePaise: number;
+  minDurationHours: number;
+  /** Storage key of the vehicle's first photo, if it has any. */
+  photoKey: string | null;
 };
 
 export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery): Promise<SearchResult[]> {
@@ -100,9 +106,18 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
     for (const r of rows) busy.add(r.vehicleId);
   }
 
-  return allowed
-    .filter((c) => !busy.has(c.vehicle.id))
-    .map((c) => ({
+  const free = allowed.filter((c) => !busy.has(c.vehicle.id));
+  const photoRows = free.length
+    ? await db
+        .select({ vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
+        .from(vehiclePhotos)
+        .where(inArray(vehiclePhotos.vehicleId, free.map((c) => c.vehicle.id)))
+        .orderBy(asc(vehiclePhotos.position))
+    : [];
+  const firstPhoto = new Map<string, string>();
+  for (const p of photoRows) if (!firstPhoto.has(p.vehicleId)) firstPhoto.set(p.vehicleId, p.storageKey);
+
+  return free.map((c) => ({
       vehicleId: c.vehicle.id,
       registrationNumber: c.vehicle.registrationNumber,
       brand: c.vehicle.brand,
@@ -118,5 +133,9 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       depositKind: c.vehicle.depositKind,
       depositDocument: c.vehicle.depositDocument,
       latePerQuarterPaise: c.settings.lateChargeEnabled ? latePerQuarterPaise(c.vehicle.hourlyPricePaise, c.settings.lateChargePercent) : null,
+      hourlyPricePaise: c.vehicle.hourlyPricePaise,
+      dayPricePaise: c.vehicle.dayPricePaise,
+      minDurationHours: c.vehicle.minDurationHours,
+      photoKey: firstPhoto.get(c.vehicle.id) ?? null,
     }));
 }

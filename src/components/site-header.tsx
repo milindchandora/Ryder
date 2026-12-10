@@ -1,17 +1,21 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AccountBar } from "./account-bar";
+import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader({ area }: { area?: string }) {
   return (
-    <header className="border-b border-neutral-200">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3">
-        <Link href="/" className="text-lg font-bold tracking-tight">
-          RYDER{area && <span className="ml-2 text-sm font-normal text-neutral-500">{area}</span>}
+    <header className="sticky top-0 z-20 border-b border-neutral-200 bg-background/95 backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <Link href="/" className="flex items-baseline gap-2 text-lg font-extrabold tracking-tight text-brand">
+          RYDER{area && <span className="text-sm font-normal text-neutral-500">{area}</span>}
         </Link>
-        <Suspense fallback={<span className="text-sm text-neutral-400">…</span>}>
-          <AccountBar />
-        </Suspense>
+        <div className="flex items-center gap-1 sm:gap-3">
+          <Suspense fallback={<span className="text-sm text-neutral-400">…</span>}>
+            <AccountBar />
+          </Suspense>
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

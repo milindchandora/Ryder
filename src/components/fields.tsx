@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { WEEKDAYS, formatMinutes, type DayHours } from "@/server/domain/shop/opening-hours";
 
 export const inputClass =
-  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-neutral-900 outline-none focus:border-neutral-900";
+  "w-full rounded-lg border border-neutral-300 bg-background px-3 py-2 text-base text-neutral-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15";
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (

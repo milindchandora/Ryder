@@ -3,10 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { FeeBreakdown } from "@/components/fee-breakdown";
+import { Countdown } from "@/components/countdown";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { CARD } from "@/components/styles";
+import { StatusBadge } from "@/components/status-badge";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
-import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
 import { formatIstDateTime } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
@@ -19,7 +22,7 @@ export default function BookingPage({ params }: Props) {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-lg flex-1 px-6 py-8">
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
           <Booking params={params} />
         </Suspense>
@@ -45,25 +48,41 @@ async function Booking({ params }: Props) {
   const live = ["PENDING_ACCEPTANCE", "CONFIRMED", "ACTIVE"].includes(b.status);
 
   return (
-    <div className="space-y-5">
-      <Link href="/bookings" className="text-sm underline">← My bookings</Link>
-      <div>
-        <p className={`text-sm font-semibold ${b.status === "CONFIRMED" ? "text-green-700" : b.status === "PENDING_ACCEPTANCE" ? "text-amber-700" : ""}`}>
-          {BOOKING_STATUS_LABEL[b.status]}
-        </p>
-        <h1 className="text-2xl font-semibold">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
-        <p className="font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
-        <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
-      </div>
-      {b.status === "HOLD" && (
-        <Link href={`/checkout/${b.id}`} className="underline">Continue to payment</Link>
-      )}
-      {b.status === "PENDING_ACCEPTANCE" && (
-        <p className="text-sm text-neutral-700">The shop has up to 10 minutes to confirm. We&apos;ll send you an SMS either way. This page updates when you reload it.</p>
-      )}
-      {payment && PAYMENT_NOTE[payment.status] && <p className="text-sm text-neutral-700">{PAYMENT_NOTE[payment.status]}</p>}
+    <div className="space-y-4">
+      <Link href="/bookings" className="inline-block text-sm font-medium text-brand">← My bookings</Link>
 
-      <div className="rounded-xl border border-neutral-200 p-4">
+      <div className={`${CARD} p-5`}>
+        <StatusBadge status={b.status} />
+        <h1 className="mt-2 text-2xl font-bold tracking-tight">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
+        <p className="mt-1 font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
+        <p className="mt-1 text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
+
+        {b.status === "HOLD" && (
+          <Link href={`/checkout/${b.id}`} className="mt-4 inline-block font-medium text-brand">Continue to payment →</Link>
+        )}
+        {b.status === "PENDING_ACCEPTANCE" && (
+          <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            <AutoRefresh seconds={10} />
+            {b.acceptDeadline ? (
+              <>
+                The shop has <Countdown until={b.acceptDeadline.toISOString()} doneText="a moment" className="font-semibold" /> left to
+                confirm.
+              </>
+            ) : (
+              "Waiting for the shop to confirm."
+            )}{" "}
+            This page updates by itself, and we&apos;ll send you an SMS either way.
+          </div>
+        )}
+        {b.status === "CONFIRMED" && (
+          <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-900">
+            You&apos;re booked. Pick up the vehicle at {formatIstDateTime(b.startAt)}.
+          </p>
+        )}
+        {payment && PAYMENT_NOTE[payment.status] && <p className="mt-3 text-sm text-neutral-700">{PAYMENT_NOTE[payment.status]}</p>}
+      </div>
+
+      <div className={`${CARD} p-5`}>
         <FeeBreakdown
           rentPaise={b.rentPaise}
           reservationFeePaise={b.reservationFeePaise}
@@ -76,12 +95,25 @@ async function Booking({ params }: Props) {
       </div>
 
       {live && (
-        <div className="rounded-xl border border-neutral-200 p-4 text-sm">
+        <div className={`${CARD} p-5 text-sm`}>
           <p className="font-semibold">{ctx.shop.name}</p>
-          <p className="text-neutral-700">{ctx.branch.address}, {ctx.branch.area}, {ctx.city}</p>
-          {ctx.shopPhone && <p><a href={`tel:${ctx.shopPhone}`} className="underline">{formatPhone(ctx.shopPhone)}</a></p>}
-          <a href={ctx.directions} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block underline">Get directions</a>
-          <p className="mt-2 text-xs text-neutral-600">Bring your ID and driving licence. Pay the balance and deposit at the shop.</p>
+          <p className="mt-1 text-neutral-700">{ctx.branch.address}, {ctx.branch.area}, {ctx.city}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href={ctx.directions}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-neutral-300 px-3 py-2 font-medium hover:bg-neutral-50"
+            >
+              Get directions ↗
+            </a>
+            {ctx.shopPhone && (
+              <a href={`tel:${ctx.shopPhone}`} className="rounded-lg border border-neutral-300 px-3 py-2 font-medium hover:bg-neutral-50">
+                Call {formatPhone(ctx.shopPhone)}
+              </a>
+            )}
+          </div>
+          <p className="mt-3 text-xs text-neutral-600">Bring your ID and driving licence. Pay the balance and deposit at the shop.</p>
         </div>
       )}
     </div>

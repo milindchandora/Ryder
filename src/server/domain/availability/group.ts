@@ -16,6 +16,8 @@ export type GroupableResult = {
   depositKind: string;
   depositDocument: string | null;
   latePerQuarterPaise: number | null;
+  /** First photo, if any. A card takes the first photo found among its vehicles. */
+  photoKey?: string | null;
 };
 
 export type GroupedResult<T> = T & { vehicleIds: string[]; choices: { vehicleId: string; registrationNumber: string }[] };
@@ -40,6 +42,7 @@ export function groupIdenticalVehicles<T extends GroupableResult>(results: T[]):
     if (g) {
       g.vehicleIds.push(r.vehicleId);
       g.choices.push(choice);
+      if (!g.photoKey && r.photoKey) g.photoKey = r.photoKey;
     } else groups.set(key, { ...r, vehicleIds: [r.vehicleId], choices: [choice] });
   }
   return [...groups.values()];

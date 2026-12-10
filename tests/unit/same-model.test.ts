@@ -42,6 +42,11 @@ describe("search groups identical vehicles into one card", () => {
     expect(g[0].vehicleIds).toEqual(["a", "b", "c"]);
   });
 
+  it("a card shows the first photo found among its vehicles", () => {
+    const g = groupIdenticalVehicles([activa("1", { photoKey: null }), activa("2", { photoKey: "vehicles/2/a.jpg" })]);
+    expect(g[0].photoKey).toBe("vehicles/2/a.jpg");
+  });
+
   it("lists each vehicle's registration number so the customer can pick one (D-45)", () => {
     const g = groupIdenticalVehicles([activa("1"), activa("2")]);
     expect(g[0].choices).toEqual([

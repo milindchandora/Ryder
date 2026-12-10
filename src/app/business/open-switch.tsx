@@ -32,7 +32,7 @@ export function OpenSwitch({
         }`}
       >
         <span
-          className={`inline-block h-6 w-6 rounded-full bg-white shadow transition-transform ${open ? "translate-x-7" : "translate-x-1"}`}
+          className={`inline-block h-6 w-6 rounded-full bg-background shadow transition-transform ${open ? "translate-x-7" : "translate-x-1"}`}
         />
       </button>
       <span className="text-xs text-neutral-500">{pending ? "Saving…" : open ? "Tap to close" : "Tap to open"}</span>

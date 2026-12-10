@@ -1,26 +1,78 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Dark mode follows a `dark` class on <html>, set by the theme switch (or the device's own setting). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * RYDER design tokens: one brand colour (deep teal) on a calm neutral base, in light and dark.
+ * Pages use `bg-background`, the neutral scale and soft tints; in dark mode those variables are swapped
+ * below, so every page (customer, shop dashboard, admin) follows the theme without its own dark styles.
+ */
+@theme {
+  --color-background: #ffffff;
+  --color-foreground: #171717;
+  --color-brand: #0f766e;
+  --color-brand-dark: #115e59;
+  --color-brand-soft: #f0fdfa;
+  --color-brand-line: #99f6e4;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+  --color-background: #0b0b0c;
+  --color-foreground: #ececec;
+  --color-brand: #0d9488;
+  --color-brand-dark: #0f766e;
+  --color-brand-soft: #0b2a27;
+  --color-brand-line: #115e59;
+
+  /* Neutral scale, flipped: light greys become dark surfaces and dark greys become light text. */
+  --color-neutral-50: #161618;
+  --color-neutral-100: #1d1d20;
+  --color-neutral-200: #2c2c30;
+  --color-neutral-300: #3d3d42;
+  --color-neutral-400: #6b6b72;
+  --color-neutral-500: #9a9aa2;
+  --color-neutral-600: #b4b4bb;
+  --color-neutral-700: #cfcfd4;
+  --color-neutral-800: #e2e2e6;
+  --color-neutral-900: #efeff1;
+  --color-neutral-950: #fafafa;
+
+  /* Soft notice colours: dark tints behind light text. */
+  --color-amber-50: #2a210d;
+  --color-amber-200: #5a4310;
+  --color-amber-300: #7a5a12;
+  --color-amber-700: #fbbf24;
+  --color-amber-900: #fde68a;
+  --color-green-50: #0d2818;
+  --color-green-200: #14532d;
+  --color-green-700: #4ade80;
+  --color-green-800: #86efac;
+  --color-green-900: #bbf7d0;
+  --color-red-50: #2b1212;
+  --color-red-200: #5f1f1f;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-red-900: #fee2e2;
+  --color-sky-50: #0c2231;
+  --color-sky-200: #1e4a63;
+  --color-sky-300: #2b6a8c;
+  --color-sky-900: #bae6fd;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  -webkit-tap-highlight-color: transparent;
 }

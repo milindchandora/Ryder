@@ -1,6 +1,9 @@
 import { formatPaise } from "@/lib/money";
 import { describeDeposit, type Deposit } from "@/server/domain/pricing/deposit";
 
+/** D-05: shown wherever the reservation fee appears. */
+export const FEE_FOOTNOTE = "*Reservation fee is set by the rental shop and is deducted from your total rent.";
+
 /** D-05: the price breakdown with the reservation fee marked * and its footnote. Amounts always come from data. */
 export function FeeBreakdown({
   rentPaise,
@@ -26,7 +29,7 @@ export function FeeBreakdown({
         <Line label="Balance (pay at shop)" value={formatPaise(balance)} />
         <Line label="Security deposit (at shop)" value={describeDeposit(deposit)} />
       </dl>
-      <p className="mt-2 text-xs text-neutral-500">*Reservation fee is set by the rental shop and is deducted from your total rent.</p>
+      <p className="mt-2 text-xs text-neutral-500">{FEE_FOOTNOTE}</p>
     </div>
   );
 }

@@ -1,5 +1,11 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { io } from "next/cache";
+import { SearchForm } from "@/components/search-form";
+import { FEE_FOOTNOTE } from "@/components/fee-breakdown";
+import { BUTTON, CARD } from "@/components/styles";
+import { loadSearchContext } from "@/server/listings/search-context";
+import { systemClock } from "@/lib/time";
 import { eq } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
 import { getCurrentUser, getMemberships, type CurrentUser, type Membership } from "@/server/auth/dal";
@@ -13,7 +19,7 @@ export default function HomePage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-14">
         <Suspense fallback={<p className="text-neutral-400">Loading…</p>}>
           <Home />
         </Suspense>
@@ -56,7 +62,7 @@ async function WorkHome({ user, memberships }: { user: CurrentUser; memberships:
               </Link>
             )}
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href={`/business/${m.businessId}`} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+              <Link href={`/business/${m.businessId}`} className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark">
                 Open shop dashboard
               </Link>
               <Link href={`/business/${m.businessId}/bookings`} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium">
@@ -77,7 +83,7 @@ async function WorkHome({ user, memberships }: { user: CurrentUser; memberships:
                 ? `${awaitingApproval} shop${awaitingApproval > 1 ? "s" : ""} waiting for approval.`
                 : "No shops waiting for approval."}
             </p>
-            <Link href="/admin" className="mt-4 inline-block rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+            <Link href="/admin" className="mt-4 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark">
               Open admin panel
             </Link>
           </div>
@@ -91,26 +97,59 @@ async function WorkHome({ user, memberships }: { user: CurrentUser; memberships:
   );
 }
 
-function CustomerHome() {
+async function CustomerHome() {
+  await io(); // the suggested pickup time depends on the current time
+  const ctx = await loadSearchContext(db, systemClock(), {});
+  const kinds = ctx?.types.map((t) => t.name.toLowerCase()) ?? [];
+  const kindsText = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : kinds[0] ?? "vehicles";
   return (
-    <>
-      <h1 className="text-3xl font-semibold tracking-tight">Rent a bike or scooter near you — every shop in one place</h1>
-      <p className="mt-3 max-w-prose text-neutral-600">
-        Compare vehicles and prices from rental shops near you, and book any of them by paying just its
-        reservation fee online. Pay the rest at the shop.
-      </p>
-      <Link href="/search" className="mt-6 inline-block rounded-lg bg-neutral-900 px-5 py-2.5 font-medium text-white">
-        Find a vehicle
-      </Link>
-      <div className="mt-10 max-w-prose rounded-xl border border-neutral-200 p-5">
-        <h2 className="font-semibold">Own a bike or scooter rental shop?</h2>
-        <p className="mt-1 text-sm text-neutral-600">
-          List your vehicles on RYDER and get bookings online. Free for the first 30 days.
+    <div className="space-y-12 sm:space-y-16">
+      <section className="space-y-6">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold uppercase tracking-wider text-brand">{ctx ? `Now in ${ctx.city.name}` : "Coming soon"}</p>
+          <h1 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+            Every rental shop near you, in one app
+          </h1>
+          <p className="mt-4 text-base text-neutral-600 sm:text-lg">
+            Compare {kindsText} from local shops side by side, and book any of them by paying only its reservation fee
+            online. Pay the rest at the shop.
+          </p>
+        </div>
+        {ctx && (
+          <div className={`${CARD} p-4 shadow-sm sm:p-5`}>
+            <SearchForm ctx={ctx} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-xl font-bold tracking-tight">How it works</h2>
+        <ol className="mt-4 grid gap-4 sm:grid-cols-3">
+          {[
+            ["Compare", "See vehicles and prices from many shops for your exact times, with the full price before you pay."],
+            ["Reserve", "Pay only the vehicle's reservation fee* online. Each shop sets its own fee, and it comes off your rent."],
+            ["Ride", "Show your ID and driving licence at the shop, pay the balance there and ride away."],
+          ].map(([title, text], i) => (
+            <li key={title} className={`${CARD} p-5`}>
+              <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-sm font-bold text-brand">{i + 1}</span>
+              <p className="mt-3 font-semibold">{title}</p>
+              <p className="mt-1 text-sm text-neutral-600">{text}</p>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-xs text-neutral-500">{FEE_FOOTNOTE}</p>
+      </section>
+
+      <section className="rounded-2xl bg-brand-soft p-6 sm:p-8">
+        <h2 className="text-xl font-bold tracking-tight">Own a rental shop?</h2>
+        <p className="mt-2 max-w-prose text-neutral-700">
+          Put your vehicles on RYDER and get bookings online, with a calendar, walk-in blocks and staff accounts in one
+          dashboard. Free for the first 30 days.
         </p>
-        <Link href="/business" className="mt-3 inline-block rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+        <Link href="/business" className={`${BUTTON.primary} mt-4`}>
           Register your shop
         </Link>
-      </div>
-    </>
+      </section>
+    </div>
   );
 }

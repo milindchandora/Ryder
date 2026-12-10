@@ -39,7 +39,7 @@ export function AcceptModeSelect({
           });
         }}
       >
-        <option value="MANUAL">Shop confirms each booking (10 min)</option>
+        <option value="MANUAL">Shop confirms each booking</option>
         <option value="AUTO">Confirmed instantly after payment</option>
       </select>
       <span className={`text-xs ${status?.startsWith("Saved") ? "text-green-700" : "text-red-600"}`}>{pending ? "Saving…" : status}</span>
