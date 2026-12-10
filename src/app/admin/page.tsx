@@ -17,10 +17,13 @@ import {
   vehicleTypes,
   vehicles,
 } from "@/server/db/schema";
-import { STATUS_LABEL } from "@/server/domain/shop/rules";
+import { STATUS_LABEL, isShopEditable } from "@/server/domain/shop/rules";
+import { isClosedNow } from "@/server/domain/shop/closing";
+import { closeShopAction, reopenShopAction } from "@/app/business/closing-actions";
+import { OpenSwitch } from "@/app/business/open-switch";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
-import { formatIstDateTime } from "@/lib/time";
+import { formatIstDateTime, systemClock } from "@/lib/time";
 import { approveShopAction, rejectShopAction, setAcceptModeAction } from "./actions";
 
 export const metadata = { title: "Admin · RYDER" };
@@ -54,6 +57,7 @@ async function AdminHome() {
         createdAt: businesses.createdAt,
         contactPhone: businesses.contactPhone,
         acceptMode: businessSettings.acceptMode,
+        closedUntil: businessSettings.closedUntil,
         area: branches.area,
         address: branches.address,
         city: cities.name,
@@ -72,6 +76,7 @@ async function AdminHome() {
     .orderBy(asc(businessMembers.createdAt));
   const ownerOf = new Map(owners.map((o) => [o.businessId, o]));
 
+  const now = systemClock();
   const pending = shopRows.filter((s) => s.status === "PENDING_APPROVAL");
   const others = shopRows.filter((s) => s.status !== "PENDING_APPROVAL");
 
@@ -124,44 +129,55 @@ async function AdminHome() {
         )}
       </section>
 
-      <section className="space-y-2">
-        <h2 className="font-semibold">Shops</h2>
-        <div className="overflow-x-auto rounded-lg border border-neutral-200">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-neutral-50 text-neutral-600">
-              <tr>
-                <th className="px-4 py-2 font-medium">Shop</th>
-                <th className="px-4 py-2 font-medium">State</th>
-                <th className="px-4 py-2 font-medium">
-                  How bookings are confirmed
-                  <span className="block text-xs font-normal text-neutral-500">Ask the owner. Changes save automatically.</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {others.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-4 py-2">
-                    <Link href={`/business/${s.id}`} className="font-medium underline-offset-2 hover:underline">
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-semibold">Shop settings</h2>
+          <p className="text-sm text-neutral-600">
+            Turn a shop on or off for new bookings, and choose how its bookings are confirmed (ask the owner). Changes save
+            at once.
+          </p>
+        </div>
+        <ul className="grid gap-3 md:grid-cols-2">
+          {others.map((s) => {
+            const closed = isClosedNow(s.closedUntil, now);
+            const editable = isShopEditable(s.status);
+            return (
+              <li key={s.id} className="space-y-4 rounded-xl border border-neutral-200 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <Link href={`/business/${s.id}`} className="font-semibold underline-offset-2 hover:underline">
                       {s.name}
                     </Link>
-                    <span className="block text-xs text-neutral-500">
-                      {s.area ?? "—"}, {s.city}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2">{STATUS_LABEL[s.status]}</td>
-                  <td className="px-4 py-2">
-                    {s.acceptMode ? (
+                    <p className="text-xs text-neutral-500">
+                      {s.area ?? "—"}, {s.city} · {STATUS_LABEL[s.status]}
+                    </p>
+                  </div>
+                  <Link href={`/business/${s.id}`} className="shrink-0 text-sm font-medium text-brand">Dashboard →</Link>
+                </div>
+                {editable && s.acceptMode && (
+                  <>
+                    <div className="flex items-center justify-between gap-4 border-t border-neutral-200 pt-3">
+                      <div className="text-sm">
+                        <p className="font-medium">Open for bookings</p>
+                        <p className="text-xs text-neutral-500">
+                          {closed
+                            ? `Closed for new bookings until ${formatIstDateTime(s.closedUntil!)}, then opens by itself.`
+                            : "Taking bookings during opening hours."}
+                        </p>
+                      </div>
+                      <OpenSwitch open={!closed} closeAction={closeShopAction.bind(null, s.id)} openAction={reopenShopAction.bind(null, s.id)} />
+                    </div>
+                    <div className="space-y-1 border-t border-neutral-200 pt-3 text-sm">
+                      <p className="font-medium">How bookings are confirmed</p>
                       <AcceptModeSelect initial={s.acceptMode} save={setAcceptModeAction.bind(null, s.id)} />
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </>
+                )}
+                {!editable && <p className="text-xs text-neutral-500">Settings can&apos;t be changed while the shop is {STATUS_LABEL[s.status].toLowerCase()}.</p>}
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <section>

@@ -1,7 +1,18 @@
 import type { NextConfig } from "next";
+import { networkInterfaces } from "node:os";
+
+/**
+ * Development only: let phones on the same Wi-Fi use the dev server through this computer's local address
+ * (e.g. http://192.168.1.5:3000). Without this, Next.js blocks its dev scripts for them, so pages show but no
+ * button works. Read at start-up because the Wi-Fi address can change.
+ */
+const lanAddresses = Object.values(networkInterfaces())
+  .flat()
+  .filter((a) => a && a.family === "IPv4" && !a.internal)
+  .map((a) => a!.address);
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  allowedDevOrigins: lanAddresses,
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

@@ -17,12 +17,12 @@ export function AcceptModeSelect({
   const [pending, start] = useTransition();
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <select
         value={value}
         disabled={pending}
         aria-label="How bookings are confirmed"
-        className={`${inputClass} !w-72 !py-1 text-sm`}
+        className={`${inputClass} !py-1.5 text-sm sm:!w-72`}
         onChange={(e) => {
           const next = e.target.value as "MANUAL" | "AUTO";
           const before = value;
