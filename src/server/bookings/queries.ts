@@ -53,7 +53,7 @@ export async function listCustomerBookings(db: Db, customerId: string) {
   return db
     .select({
       booking: bookings,
-      vehicle: { brand: vehicles.brand, model: vehicles.model },
+      vehicle: { brand: vehicles.brand, model: vehicles.model, registrationNumber: vehicles.registrationNumber },
       shopName: businesses.name,
       paymentStatus: payments.status,
     })

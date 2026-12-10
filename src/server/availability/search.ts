@@ -24,6 +24,7 @@ export type SearchQuery = { cityId: string; start: Date; end: Date; vehicleTypeI
 
 export type SearchResult = {
   vehicleId: string;
+  registrationNumber: string;
   brand: string;
   model: string;
   typeName: string;
@@ -103,6 +104,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
     .filter((c) => !busy.has(c.vehicle.id))
     .map((c) => ({
       vehicleId: c.vehicle.id,
+      registrationNumber: c.vehicle.registrationNumber,
       brand: c.vehicle.brand,
       model: c.vehicle.model,
       typeName: c.typeName,

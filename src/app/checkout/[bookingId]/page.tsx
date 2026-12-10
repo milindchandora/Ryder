@@ -41,6 +41,7 @@ async function Checkout({ params }: Props) {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
+        <p className="font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
         <p className="text-sm text-neutral-600">{ctx.shop.name}, {ctx.branch.area} · {formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
       </div>
       <div className="rounded-xl border border-neutral-200 p-4">
@@ -63,6 +64,7 @@ async function Checkout({ params }: Props) {
             phone={ctx.customer.phone}
             name={ctx.customer.name}
             description={`Reservation fee: ${ctx.vehicle.brand} ${ctx.vehicle.model} at ${ctx.shop.name}`}
+            holdExpiresAt={b.holdExpiresAt!.toISOString()}
           />
           <p className="text-xs text-neutral-500">
             {b.acceptMode === "MANUAL"

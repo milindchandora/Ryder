@@ -15,7 +15,14 @@ import { getKeySecret, verifyCheckoutSignature } from "@/server/integrations/raz
  * "Reserve" on a search result: 5-minute hold + Razorpay order, then the checkout page.
  * `vehicleIds` = the identical vehicles behind one card; the first free one is held (every rule is re-checked).
  */
-export async function reserveAction(vehicleIds: string[], startIso: string, endIso: string, returnTo: string): Promise<FormState> {
+export async function reserveAction(
+  vehicleIds: string[],
+  startIso: string,
+  endIso: string,
+  returnTo: string,
+  _prev?: FormState,
+  formData?: FormData,
+): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(returnTo.startsWith("/") ? returnTo : "/search")}`);
   const start = new Date(startIso);
@@ -23,6 +30,12 @@ export async function reserveAction(vehicleIds: string[], startIso: string, endI
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return { error: "Choose the times again." };
   if (!Array.isArray(vehicleIds) || !vehicleIds.every((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))) {
     return { error: "Choose the vehicle again." };
+  }
+  // D-45: the customer may pick one vehicle of the card by its registration number; it must be one of the card's.
+  const picked = formData?.get("vehicle");
+  if (typeof picked === "string" && picked !== "" && picked !== "any") {
+    if (!vehicleIds.includes(picked)) return { error: "Choose the vehicle again." };
+    vehicleIds = [picked];
   }
   const r = await startCheckoutAny(bookingDeps(), { customerId: user.id, vehicleIds, start, end });
   if (!r.ok) return { error: r.error };

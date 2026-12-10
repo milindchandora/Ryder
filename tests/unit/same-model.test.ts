@@ -22,6 +22,7 @@ describe("several registration numbers at once", () => {
 describe("search groups identical vehicles into one card", () => {
   const activa = (id: string, extra: Partial<GroupableResult> = {}): GroupableResult => ({
     vehicleId: id,
+    registrationNumber: `GJ06AB${id}`,
     businessId: "shop1",
     typeName: "Scooter",
     brand: "Honda",
@@ -39,6 +40,14 @@ describe("search groups identical vehicles into one card", () => {
     const g = groupIdenticalVehicles([activa("a"), activa("b", { model: "activa 6g " }), activa("c")]);
     expect(g).toHaveLength(1);
     expect(g[0].vehicleIds).toEqual(["a", "b", "c"]);
+  });
+
+  it("lists each vehicle's registration number so the customer can pick one (D-45)", () => {
+    const g = groupIdenticalVehicles([activa("1"), activa("2")]);
+    expect(g[0].choices).toEqual([
+      { vehicleId: "1", registrationNumber: "GJ06AB1" },
+      { vehicleId: "2", registrationNumber: "GJ06AB2" },
+    ]);
   });
 
   it("different shop, price, fee or deposit → separate cards", () => {

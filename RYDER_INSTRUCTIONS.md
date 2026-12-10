@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 6 · Last updated: 2026-12-10
+> Version 7 · Last updated: 2026-12-11
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -123,7 +123,9 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-40 | 2026-12-09 | **Wait discount.** If a customer returns a vehicle late and the next customer had to wait, the next customer gets **the same rate per *full* 15 minutes waited**, taken off the balance at pickup. It is capped at the late charge the shop actually collected from the late customer (minus discounts already given from it) and at the balance due. Because the late customer pays per *started* 15 minutes and the waiting customer gets back per *full* 15 minutes, the shop never pays out more than it collected. Shown to staff at pickup and to the customer on their booking. |
 | D-41 | 2026-12-09, changed 2026-12-10 | **"Open for bookings" switch.** The owner or staff can turn the shop off for new bookings with one tap, and back on any time. Off = no new bookings until the end of the current opening hours (if today's hours are over: the next opening hours, e.g. tomorrow's); it then **turns itself back on**, so a forgotten switch never keeps the shop closed for days. Outside opening hours the shop is closed anyway, without the switch. While off, no customer can book a pickup before that time; the shop disappears from search for those times and customers see when it reopens. **Bookings already made stay booked** (cancelling would need the cancellation policy, D-17); the shop is reminded how many. Opening hours: a closing time of **00:00 means midnight** at the end of the day. *(Was: close for 1 h / 2 h / 3 h / rest of today.)* |
 | D-42 | 2026-12-09 | **Security deposit is the owner's choice, per vehicle:** **money** (any amount; 0 = no deposit) **or a document** the customer leaves at the shop (the owner writes which, e.g. "Original Aadhaar or college ID"). Customers see it on the listing, at checkout, on their booking and in the confirmation SMS. Copied onto each booking. Handled offline at the shop, as before (§10.6). |
-| D-43 | 2026-12-10 | **Several vehicles of the same model.** Each physical vehicle stays its own record (own registration number, availability and bookings). To make many easy: the owner can **add up to 20 at once** by pasting registration numbers (one per line; all are added or none), **"Add another like this"** copies a vehicle's details and photos, and an edit can be **applied to all vehicles of the same model** (prices, fee, minimum hours, deposit; never registration or photos). Customers see identical vehicles of one shop (same type, brand, model, prices, fee and deposit) as **one card with "N available"**; reserving it takes whichever is free, trying the next if one was just taken. |
+| D-43 | 2026-12-10 | **Several vehicles of the same model.** Each physical vehicle stays its own record (own registration number, availability and bookings). To make many easy: the owner can **add up to 20 at once** by pasting registration numbers (one per line; all are added or none), **"Add another like this"** copies a vehicle's details and photos, and an edit can be **applied to all vehicles of the same model** (prices, fee, minimum hours, deposit; never registration or photos). Customers see identical vehicles of one shop (same type, brand, model, prices, fee and deposit) as **one card with "N available"**; reserving it takes whichever is free, trying the next if one was just taken (or the one the customer picked, D-45). |
+| D-44 | 2026-12-11 | **Who may rent.** Admin accounts can't book. A shop's owner and staff can't book their **own** shop's vehicles (they add a Block instead), but may rent from **other** shops like any customer, because login is by phone number and one number is one account. Checked on the server. In the header, shop people see **"My shop" first** and "My bookings" after it, quieter; admins see no "My bookings". |
+| D-45 | 2026-12-11 | **Pick a specific vehicle of a same-model card.** On a card with several identical vehicles the customer may choose **"Any free one"** (default) or one **registration number** (no separate photos). A picked vehicle that was just taken is not swapped for another; the customer is told and can pick again. The customer sees the vehicle number at checkout, on their booking and in SMS; the shop already sees it. |
 
 ---
 
@@ -160,7 +162,7 @@ cancellation/refund policy beyond §10.5 · reviews and ratings · disputes · m
 
 | Action | Customer | Staff | Owner | Admin |
 |---|:-:|:-:|:-:|:-:|
-| Search and book vehicles | ✅ | – | – | – |
+| Search and book vehicles | ✅ | other shops only (D-44) | other shops only (D-44) | ❌ (D-44) |
 | View own bookings | ✅ | – | – | ✅ |
 | Accept / decline requests (`MANUAL` mode) | – | ✅ | ✅ | ✅ |
 | Mark pickup (with "documents verified") / return | – | ✅ | ✅ | ✅ |

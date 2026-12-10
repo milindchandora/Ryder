@@ -4,7 +4,7 @@
  * both from the checkout success callback and from the webhook, in whichever order they arrive.
  */
 import { and, eq } from "drizzle-orm";
-import { bookings, businessSettings, payments, users, vehicleOccupancy } from "@/server/db/schema";
+import { bookings, businessMembers, businessSettings, payments, users, vehicleOccupancy, vehicles } from "@/server/db/schema";
 import { createHold } from "@/server/availability/occupancy";
 import { SMS } from "@/server/integrations/sms/templates";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
@@ -26,11 +26,31 @@ function isExclusionViolation(e: unknown): boolean {
   return err?.code === "23P01" || err?.cause?.code === "23P01";
 }
 
+/**
+ * Who may rent (§6, D-44): admins never; a shop's owner or staff not from their own shop (they enter a
+ * Block instead), but they may rent from other shops like any customer.
+ */
+export async function rentRefusal(db: BookingDeps["db"], customerId: string, vehicleId: string): Promise<string | null> {
+  const [u] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, customerId)).limit(1);
+  if (!u) return "Log in again to book.";
+  if (u.isAdmin) return "Admin accounts can't book vehicles.";
+  const [own] = await db
+    .select({ userId: businessMembers.userId })
+    .from(vehicles)
+    .innerJoin(businessMembers, eq(businessMembers.businessId, vehicles.businessId))
+    .where(and(eq(vehicles.id, vehicleId), eq(businessMembers.userId, customerId)))
+    .limit(1);
+  if (own) return "This is your own shop's vehicle. To keep it for someone, add a block in the calendar.";
+  return null;
+}
+
 /** Step 1 of checkout: 5-minute hold + a Razorpay order for the reservation fee. */
 export async function startCheckout(
   deps: BookingDeps,
   input: { customerId: string; vehicleId: string; start: Date; end: Date },
 ): Promise<{ ok: true; bookingId: string } | { ok: false; error: string; reason?: string }> {
+  const refusal = await rentRefusal(deps.db, input.customerId, input.vehicleId);
+  if (refusal) return { ok: false, error: refusal, reason: "NOT_ALLOWED" };
   const hold = await createHold({ db: deps.db, clock: deps.clock }, input);
   if (!hold.ok) return { ok: false, error: hold.error, reason: hold.reason };
   const [booking] = await deps.db.select().from(bookings).where(eq(bookings.id, hold.bookingId));

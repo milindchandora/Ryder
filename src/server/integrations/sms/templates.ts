@@ -7,10 +7,11 @@ import { formatPaise } from "@/lib/money";
 import { formatIstDateTime, formatIstTime } from "@/lib/time";
 
 type Booking = { startAt: Date; endAt: Date; reservationFeePaise: number; balancePaise: number };
-type Vehicle = { brand: string; model: string };
+type Vehicle = { brand: string; model: string; registrationNumber?: string };
 
 const when = (b: Booking) => `${formatIstDateTime(b.startAt)}–${formatIstTime(b.endAt)}`;
-const ride = (v: Vehicle) => `${v.brand} ${v.model}`;
+/** "Honda Activa 6G (GJ06AB1234)": the number tells customer and shop exactly which vehicle (D-45). */
+const ride = (v: Vehicle) => `${v.brand} ${v.model}${v.registrationNumber ? ` (${v.registrationNumber})` : ""}`;
 
 export const SMS = {
   shopNewRequest: {
@@ -34,7 +35,7 @@ export const SMS = {
   shopVehicleNotBack: {
     dltId: "",
     text: (v: Vehicle, reg: string, b: Booking, link: string) =>
-      `RYDER: ${ride(v)} (${reg}) is not back yet and its next customer is due at ${formatIstTime(b.startAt)}. ${link}`,
+      `RYDER: ${v.brand} ${v.model} (${reg}) is not back yet and its next customer is due at ${formatIstTime(b.startAt)}. ${link}`,
   },
   customerRequestSent: {
     dltId: "",

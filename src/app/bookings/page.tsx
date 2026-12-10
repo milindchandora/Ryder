@@ -38,7 +38,8 @@ async function List() {
       {rows.map((r) => (
         <li key={r.booking.id}>
           <Link href={`/bookings/${r.booking.id}`} className="block p-4 hover:bg-neutral-50">
-            <span className="font-medium">{r.vehicle.brand} {r.vehicle.model}</span> · {r.shopName}
+            <span className="font-medium">{r.vehicle.brand} {r.vehicle.model}</span>{" "}
+            <span className="font-mono text-xs text-neutral-600">{r.vehicle.registrationNumber}</span> · {r.shopName}
             <span className="block text-sm text-neutral-600">
               {formatIstDateTime(r.booking.startAt)} → {formatIstDateTime(r.booking.endAt)} · {BOOKING_STATUS_LABEL[r.booking.status]}
             </span>

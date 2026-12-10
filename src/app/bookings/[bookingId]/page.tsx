@@ -52,6 +52,7 @@ async function Booking({ params }: Props) {
           {BOOKING_STATUS_LABEL[b.status]}
         </p>
         <h1 className="text-2xl font-semibold">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
+        <p className="font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
         <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
       </div>
       {b.status === "HOLD" && (

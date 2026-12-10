@@ -151,8 +151,22 @@ async function Results({ searchParams }: Props) {
                   action={reserveAction.bind(null, r.vehicleIds, start.toISOString(), end.toISOString(), `/search?${query}`)}
                   submitLabel={`Reserve — pay ${formatPaise(r.reservationFeePaise)}*`}
                   pendingLabel="Reserving…"
-                  className="mt-3"
-                />
+                  className="mt-3 space-y-3"
+                >
+                  {r.choices.length > 1 && (
+                    <label className="block text-sm">
+                      Which one?
+                      <select name="vehicle" defaultValue="any" className={inputClass}>
+                        <option value="any">Any free one</option>
+                        {r.choices.map((c) => (
+                          <option key={c.vehicleId} value={c.vehicleId}>
+                            {c.registrationNumber}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </ActionForm>
               </li>
             ))}
           </ul>

@@ -66,6 +66,12 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["admin", "/admin", "₹2,000", null], // React splits "Pro · up to 50" into separate text nodes
     ["admin", "/admin", "Demo Rentals", null],
     ["admin", `${b}/profile`, "Opening hours", null],
+    // Header links (§6, D-44): admins don't rent; shop people see their shop first.
+    ["admin", "/admin", null, "My bookings"],
+    ["admin", "/", null, "My bookings"],
+    ["owner", "/", "My shop", null],
+    ["staff", "/", "My shop", null],
+    ["customer", "/", "My bookings", "My shop"],
   ];
 }
 

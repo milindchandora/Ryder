@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import {
   bookingEvents,
   bookings,
+  businessMembers,
   businessSettings,
   cities,
   payments,
@@ -506,3 +507,62 @@ describe("one card for several identical vehicles", () => {
   });
 });
 
+
+describe("who may rent (§6, D-44)", () => {
+  const slot = { start: at(TODAY, 12), end: at(TODAY, 15) };
+
+  it("an admin can't book", async () => {
+    const [admin] = await db.insert(users).values({ phone: "+919000000421", isAdmin: true }).returning();
+    const r = await startCheckout(deps, { customerId: admin.id, vehicleId, ...slot });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("Admin") });
+    expect(gateway.orders.size).toBe(0);
+    expect(await db.select().from(vehicleOccupancy)).toHaveLength(0);
+  });
+
+  it("an owner can't book their own shop's vehicle (they add a block instead)", async () => {
+    const r = await startCheckoutAny(deps, { customerId: ownerId, vehicleIds: [vehicleId], ...slot });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("block") });
+    expect(gateway.orders.size).toBe(0);
+  });
+
+  it("a shop's staff can't book there either, but an owner may rent from another shop", async () => {
+    const [staff] = await db.insert(users).values({ phone: "+919000000422" }).returning();
+    await db.insert(businessMembers).values({ businessId, userId: staff.id, role: "STAFF" });
+    expect(await startCheckout(deps, { customerId: staff.id, vehicleId, ...slot })).toMatchObject({ ok: false });
+
+    const [otherOwner] = await db.insert(users).values({ phone: "+919000000423" }).returning();
+    const [city] = await db.select().from(cities);
+    const other = await registerShop(db, otherOwner.id, {
+      name: "Other",
+      contactPhone: "9000000423",
+      address: "2 Road",
+      area: "Fatehgunj",
+      description: "",
+      cityId: city.id,
+      hours: [0, 1, 2, 3, 4, 5, 6].map((w) => ({ weekday: w as 0, closed: false, open: "08:00", close: "21:00" })),
+    });
+    if (!other.ok) throw new Error(other.error);
+    expect(await startCheckout(deps, { customerId: otherOwner.id, vehicleId, ...slot })).toMatchObject({ ok: true });
+  });
+});
+
+describe("choosing one vehicle of a same-model card (D-45)", () => {
+  it("holds exactly the chosen vehicle; if it was just taken, says so instead of giving another", async () => {
+    const [type] = await db.select().from(vehicleTypes);
+    const more = await createVehicles(
+      db, businessId,
+      { vehicleTypeId: type.id, brand: "Honda", model: "Activa", registrationNumber: "", modelYear: "", description: "", hourlyPrice: "60", dayPrice: "500", reservationFee: "100", minDurationHours: "2", securityDeposit: "1000" },
+      "GJ06AA0102",
+      new Date(NOW),
+    );
+    if (!more.ok) throw new Error(more.error);
+    const second = more.vehicleIds[0];
+    const r = await startCheckoutAny(deps, { customerId, vehicleIds: [second], start: at(TODAY, 12), end: at(TODAY, 15) });
+    if (!r.ok) throw new Error(r.error);
+    expect((await booking(r.bookingId)).vehicleId).toBe(second);
+
+    const [late] = await db.insert(users).values({ phone: "+919000000431" }).returning();
+    const again = await startCheckoutAny(deps, { customerId: late.id, vehicleIds: [second], start: at(TODAY, 12), end: at(TODAY, 15) });
+    expect(again).toMatchObject({ ok: false });
+  });
+});
