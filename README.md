@@ -4,7 +4,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–4 of 9 are built: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, and bookings with Razorpay payments (test mode). The polished customer website is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–4 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, and bookings with Razorpay payments (verified end to end in test mode). The polished customer website is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
