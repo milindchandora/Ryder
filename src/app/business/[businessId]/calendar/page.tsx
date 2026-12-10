@@ -155,39 +155,47 @@ async function Calendar({ params, searchParams }: Props) {
                 ))}
               </div>
             </div>
-            {vehicleRows.map(({ vehicle: v }) => (
-              <div key={v.id} className="flex border-b border-neutral-100 last:border-b-0">
-                <div className="w-48 shrink-0 px-3 py-2 text-sm">
-                  <div className="truncate font-medium">{v.brand} {v.model}</div>
-                  <div className="font-mono text-xs text-neutral-500">
-                    {v.registrationNumber}
-                    {v.status !== "ACTIVE" && <span className="ml-1 font-sans text-amber-700">· {v.status.toLowerCase()}</span>}
+            {[...Map.groupBy(vehicleRows, (r) => `${r.vehicle.brand} ${r.vehicle.model}`.trim().toLowerCase()).values()].map((group) => (
+              <div key={group[0].vehicle.id}>
+                {/* One heading per model, then its vehicles by number: all Activas together, then the next model. */}
+                <div className="border-b border-neutral-200 bg-neutral-50 px-3 py-1.5 text-sm font-semibold">
+                  {group[0].vehicle.brand} {group[0].vehicle.model}
+                  <span className="ml-2 font-normal text-neutral-500">· {group.length} {group.length === 1 ? "vehicle" : "vehicles"}</span>
+                </div>
+                {group.map(({ vehicle: v }) => (
+                  <div key={v.id} className="flex border-b border-neutral-100">
+                    <div className="w-48 shrink-0 px-3 py-2 text-sm">
+                      <div className="font-mono text-xs text-neutral-700">
+                        {v.registrationNumber}
+                        {v.status !== "ACTIVE" && <span className="ml-1 font-sans text-amber-700">· {v.status.toLowerCase()}</span>}
+                      </div>
+                    </div>
+                    <div className="relative flex flex-1">
+                      {hours.map((h) => {
+                        const cellStart = istDateHourToUtc(date, h);
+                        const past = istDateHourToUtc(date, h + 1) <= now;
+                        const closed = !open || h * 60 < open.openMinute || h * 60 >= open.closeMinute;
+                        const cls = `flex-1 border-l border-neutral-100 ${closed ? "bg-neutral-50" : ""} ${past ? "bg-neutral-100/70" : ""}`;
+                        return canBlock && !past ? (
+                          <Link
+                            key={h}
+                            href={`${base}?date=${date}&vehicle=${v.id}&hour=${h}`}
+                            className={`${cls} hover:bg-sky-50`}
+                            aria-label={`Block ${v.brand} ${v.model} at ${formatIstTime(cellStart)}`}
+                            scroll={false}
+                          />
+                        ) : (
+                          <div key={h} className={cls} />
+                        );
+                      })}
+                      {items
+                        .filter((it) => it.vehicleId === v.id)
+                        .map((it) => (
+                          <Segment key={it.bookingId ?? it.blockId} item={it} dayStart={dayStart} pct={pct} href={it.blockId ? `${base}?date=${date}&block=${it.blockId}` : it.bookingStatus !== "HOLD" ? `/business/${businessId}/bookings/${it.bookingId}` : undefined} />
+                        ))}
+                    </div>
                   </div>
-                </div>
-                <div className="relative flex flex-1">
-                  {hours.map((h) => {
-                    const cellStart = istDateHourToUtc(date, h);
-                    const past = istDateHourToUtc(date, h + 1) <= now;
-                    const closed = !open || h * 60 < open.openMinute || h * 60 >= open.closeMinute;
-                    const cls = `flex-1 border-l border-neutral-100 ${closed ? "bg-neutral-50" : ""} ${past ? "bg-neutral-100/70" : ""}`;
-                    return canBlock && !past ? (
-                      <Link
-                        key={h}
-                        href={`${base}?date=${date}&vehicle=${v.id}&hour=${h}`}
-                        className={`${cls} hover:bg-sky-50`}
-                        aria-label={`Block ${v.brand} ${v.model} at ${formatIstTime(cellStart)}`}
-                        scroll={false}
-                      />
-                    ) : (
-                      <div key={h} className={cls} />
-                    );
-                  })}
-                  {items
-                    .filter((it) => it.vehicleId === v.id)
-                    .map((it) => (
-                      <Segment key={it.bookingId ?? it.blockId} item={it} dayStart={dayStart} pct={pct} href={it.blockId ? `${base}?date=${date}&block=${it.blockId}` : it.bookingStatus !== "HOLD" ? `/business/${businessId}/bookings/${it.bookingId}` : undefined} />
-                    ))}
-                </div>
+                ))}
               </div>
             ))}
           </div>
