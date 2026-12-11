@@ -65,7 +65,7 @@ export async function boosterOffer(
   shop: Pick<Business, "id" | "status" | "trialEndsAt">,
   now: Date,
 ): Promise<BoosterOffer | null> {
-  // The free trial already has the largest limit (OQ-7); grace and locked shops recharge first.
+  // The free trial already has the largest limit (D-51); grace and locked shops recharge first.
   if (shop.status !== "ACTIVE" || (shop.trialEndsAt && now < shop.trialEndsAt)) return null;
   const [month] = await db
     .select({ end: subscriptionPayments.periodEnd, planId: plans.id, name: plans.name, maxVehicles: plans.maxVehicles, pricePaise: plans.pricePaise })

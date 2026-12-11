@@ -102,7 +102,7 @@ describe("paid periods", () => {
 });
 
 describe("plan vehicle limits (§11)", () => {
-  it("uses the plan covering today; the trial gets the largest (OQ-7); grace keeps the last plan (D-49)", () => {
+  it("uses the plan covering today; the trial gets the largest (D-51); grace keeps the last plan", () => {
     const base = { coveringMax: null, inTrial: false, lastPlanMax: null, largestPlanMax: 50 };
     expect(activeVehicleLimit({ ...base, coveringMax: 25, lastPlanMax: 10 })).toBe(25); // upgraded, or downgrade not started yet
     expect(activeVehicleLimit({ ...base, coveringMax: 10, boosterVehicles: 5 })).toBe(15); // Starter + a 5-vehicle booster

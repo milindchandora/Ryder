@@ -4,7 +4,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–4 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, and bookings with Razorpay payments (verified end to end in test mode). Phase 5, the mobile-first customer website (search, vehicle pages, checkout, light and dark themes), is in progress. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–4 and 6 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), and shop subscriptions. Phase 5, the mobile-first customer website, is built and waiting for its on-phone check; Phase 7 (PDF export, stats, admin) is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -12,10 +12,10 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
-| **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
+| **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
 | **Customers** | Search every shop for today or tomorrow · identical vehicles of a shop shown as one card ("3 available") · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
 | **Everyone** | Phone + OTP login, no passwords |
 
@@ -32,6 +32,7 @@ Launching first in Vadodara, Gujarat.
 - **Payments that can't go wrong in either order.** Every reservation fee is authorized with Razorpay *manual capture*: the money is taken only when the shop accepts (or straight away for auto-confirm shops). Payments that are never captured are refunded by Razorpay automatically. The checkout callback and the signed webhook run the same idempotent function, so a payment arriving twice, late, or after the slot was taken is handled correctly. A late payment for a slot someone else took is refused by the database constraint, not by luck.
 - **Side effects after commit.** SMS are written to an outbox table in the same transaction as the booking change and sent afterwards by a sweeper, with retries. A failed SMS never undoes a booking.
 - **Fair late returns.** A late customer pays for every *started* 15 minutes; the next customer, who waited, gets back every *full* 15 minutes — capped at what the shop actually collected, so the shop never loses money.
+- **Subscriptions that never cost anyone a paid day.** A recharge always starts where the paid time ends. Extra vehicles mid-month cost the plan's own price per vehicle for the days left, and end with the month; two days before, the owner gets a text, and afterwards the newest extra vehicles are switched off while their bookings still go ahead. Trial, grace and lock all change at 00:00 India time, and a lock cancels and refunds future bookings.
 - **Time is injected.** Tests move a fake clock to prove a hold still blocks at 4:59 and frees the slot at 5:01, and that the booking window, opening hours the 10-minute answer window, reminders and late charges behave exactly as specified.
 
 ## Tech stack
@@ -41,8 +42,8 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 166 tests: unit + integration against a real PostgreSQL database
-npm run verify:roles    # 33 HTTP checks: each role can open only its own pages
+npm run test:all        # 220 tests: unit + integration against a real PostgreSQL database
+npm run verify:roles    # HTTP checks: each role can open only its own pages
 ```
 
 ## How the project is organised
@@ -54,6 +55,7 @@ src/
   server/shops/        shop, vehicle and staff operations
   server/availability/ holds, blocks, search and the occupancy table
   server/bookings/     checkout, payments, accept/decline, pickup/return, the background sweeper
+  server/subscriptions/ trial → grace → lock, recharges, extra vehicles, plan vehicle limits
   server/auth/         OTP login, sessions, the access-check helper
   server/db/           schema and migrations
   server/integrations/ Razorpay, SMS and photo storage, behind small interfaces

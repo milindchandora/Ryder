@@ -335,7 +335,7 @@ describe("vehicle limits per plan (10 / 25 / 50)", () => {
     expect(await limitNow()).toBe(10);
   });
 
-  it("during the trial the limit is the largest plan's (TODO(OQ-7))", async () => {
+  it("during the trial the limit is the largest plan's (D-51)", async () => {
     // Up to 20 at once (D-43): 1 + 20 + 20 + 9 = 50.
     for (const [n, prefix] of [[20, "LF"], [20, "LK"], [9, "LM"]] as const) expect((await addVehicles(n, prefix)).ok).toBe(true);
     expect((await createVehicle(db, businessId, vehicleInput("GJ06LG0001"), t.clock())).ok).toBe(false);

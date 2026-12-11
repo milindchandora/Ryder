@@ -6,7 +6,7 @@
  * The shop's ACTIVE vehicle limit now (D-50):
  * - paid time running now → the biggest plan among the payments covering today, plus the extra vehicles of
  *   any booster covering today;
- * - free trial (even with a month paid ahead) → the largest plan's. TODO(OQ-7): trial limit not decided;
+ * - free trial (even with a month paid ahead) → the largest plan's (D-51);
  * - grace or locked (nothing covers today) → the plan last paid for, else the largest plan's;
  * - null when no plans exist: no limit.
  */
