@@ -11,7 +11,8 @@ export type GatewayPayment = { id: string; orderId: string | null; status: Gatew
 
 export interface PaymentGateway {
   readonly keyId: string;
-  createOrder(input: { amountPaise: number; receipt: string; notes: Record<string, string> }): Promise<{ orderId: string }>;
+  /** `capture` defaults to "manual" (booking fees, D-39); subscription payments use "automatic" (D-48). */
+  createOrder(input: { amountPaise: number; receipt: string; notes: Record<string, string>; capture?: "manual" | "automatic" }): Promise<{ orderId: string }>;
   fetchPayment(paymentId: string): Promise<GatewayPayment>;
   /** Captures an authorized payment. Safe to call twice: an already-captured payment counts as success. */
   capture(paymentId: string, amountPaise: number): Promise<void>;
@@ -74,13 +75,13 @@ class RazorpayGateway implements PaymentGateway {
     return json;
   }
 
-  async createOrder(input: { amountPaise: number; receipt: string; notes: Record<string, string> }) {
+  async createOrder(input: { amountPaise: number; receipt: string; notes: Record<string, string>; capture?: "manual" | "automatic" }) {
     const order = await this.call<{ id: string }>("POST", "/orders", {
       amount: input.amountPaise,
       currency: "INR",
       receipt: input.receipt.slice(0, 40),
       notes: input.notes,
-      payment: {
+      payment: input.capture === "automatic" ? { capture: "automatic" } : {
         capture: "manual",
         capture_options: {
           automatic_expiry_period: 12,

@@ -78,6 +78,13 @@
       "when": 1796840492677,
       "tag": "0010_deposit_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797016906530,
+      "tag": "0011_subscriptions",
+      "breakpoints": true
     }
   ]
 }

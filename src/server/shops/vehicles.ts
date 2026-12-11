@@ -12,6 +12,7 @@ import { MIN_RENT_BELOW_FEE, rentCoversFee } from "@/server/domain/pricing/rent"
 import { cleanDepositDocument, type DepositKind } from "@/server/domain/pricing/deposit";
 import { normalizeRegistration, parseRegistrationList } from "@/server/domain/shop/rules";
 import { detectImageExt, type PhotoStorage } from "@/server/integrations/storage";
+import { checkVehicleRoom } from "@/server/subscriptions/limits";
 import type { Result } from "./shops";
 
 const fail = (error: string) => ({ ok: false as const, error });
@@ -164,11 +165,15 @@ export async function createVehicle(
   const [branch] = await db.select({ id: branches.id }).from(branches).where(eq(branches.businessId, businessId)).limit(1);
   if (!branch) return fail("Complete the shop profile first.");
   try {
-    const [v] = await db
-      .insert(vehicles)
-      .values({ ...parsed.value, businessId, branchId: branch.id })
-      .returning({ id: vehicles.id });
-    return { ok: true, vehicleId: v.id };
+    return await db.transaction(async (tx) => {
+      const full = await checkVehicleRoom(tx, businessId, 1);
+      if (full) return fail(full);
+      const [v] = await tx
+        .insert(vehicles)
+        .values({ ...parsed.value, businessId, branchId: branch.id })
+        .returning({ id: vehicles.id });
+      return { ok: true as const, vehicleId: v.id };
+    });
   } catch (e) {
     if (isUniqueViolation(e)) return fail("A vehicle with this registration number is already listed on RYDER.");
     throw e;
@@ -226,13 +231,24 @@ const STATUSES: VehicleStatus[] = ["ACTIVE", "MAINTENANCE", "INACTIVE"];
 
 export async function setVehicleStatus(db: Db, businessId: string, vehicleId: string, status: string): Promise<Result> {
   if (!STATUSES.includes(status as VehicleStatus)) return fail("Unknown status.");
-  // TODO(Phase 6): enforce the plan's ACTIVE vehicle limit (§11) when switching to ACTIVE.
-  const updated = await db
-    .update(vehicles)
-    .set({ status: status as VehicleStatus, updatedAt: new Date() })
-    .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
-    .returning({ id: vehicles.id });
-  return updated.length ? { ok: true } : fail("Vehicle not found.");
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select({ status: vehicles.status })
+      .from(vehicles)
+      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+      .limit(1);
+    if (!v) return fail("Vehicle not found.");
+    // §11: switching a vehicle on must fit the plan's ACTIVE limit.
+    if (status === "ACTIVE" && v.status !== "ACTIVE") {
+      const full = await checkVehicleRoom(tx, businessId, 1);
+      if (full) return fail(full);
+    }
+    await tx
+      .update(vehicles)
+      .set({ status: status as VehicleStatus, updatedAt: new Date() })
+      .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)));
+    return { ok: true as const };
+  });
 }
 
 // ─── Photos ───────────────────────────────────────────────────────────────────
@@ -367,11 +383,15 @@ export async function createVehicles(
   const [branch] = await db.select({ id: branches.id }).from(branches).where(eq(branches.businessId, businessId)).limit(1);
   if (!branch) return fail("Complete the shop profile first.");
   try {
-    const rows = await db
-      .insert(vehicles)
-      .values(list.registrations.map((registrationNumber) => ({ ...parsed.value, registrationNumber, businessId, branchId: branch.id })))
-      .returning({ id: vehicles.id });
-    return { ok: true, vehicleIds: rows.map((r) => r.id) };
+    return await db.transaction(async (tx) => {
+      const full = await checkVehicleRoom(tx, businessId, list.registrations.length);
+      if (full) return fail(full);
+      const rows = await tx
+        .insert(vehicles)
+        .values(list.registrations.map((registrationNumber) => ({ ...parsed.value, registrationNumber, businessId, branchId: branch.id })))
+        .returning({ id: vehicles.id });
+      return { ok: true as const, vehicleIds: rows.map((r) => r.id) };
+    });
   } catch (e) {
     if (isUniqueViolation(e)) return fail("One of these registration numbers is already listed on RYDER.");
     throw e;

@@ -5,6 +5,7 @@ import { webhookEvents } from "@/server/db/schema";
 import { verifyWebhookSignature } from "@/server/integrations/razorpay";
 import { processPayment } from "@/server/bookings/checkout";
 import { bookingDeps } from "@/server/bookings";
+import { processSubscriptionPayment } from "@/server/subscriptions/payments";
 
 const Payload = z.object({
   event: z.string(),
@@ -35,7 +36,10 @@ export async function POST(req: Request) {
   if (!fresh) return Response.json({ ok: true, duplicate: true });
 
   try {
-    const result = await processPayment(bookingDeps(), payload.payment.entity.id);
+    const deps = bookingDeps();
+    // A booking's reservation fee, or else an owner's subscription payment (D-48).
+    let result: string = await processPayment(deps, payload.payment.entity.id);
+    if (result === "IGNORED") result = await processSubscriptionPayment(deps, payload.payment.entity.id);
     return Response.json({ ok: true, result });
   } catch (e) {
     // Let Razorpay retry: forget the event so the retry is processed.

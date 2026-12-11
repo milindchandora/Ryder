@@ -9,7 +9,7 @@ import { businessMembers, businesses, type MemberRole } from "@/server/db/schema
 import { systemClock } from "@/lib/time";
 import { SESSION_COOKIE, findUserBySessionToken } from "./session";
 import { ACCESS_ERROR, authorizeShopAction, findShopAccess, type ShopAccess } from "@/server/shops/access";
-import { can, type ShopAction } from "@/server/domain/shop/rules";
+import { can, dashboardClosed, type ShopAction } from "@/server/domain/shop/rules";
 
 /**
  * Data Access Layer: the ONE place that decides who the current user is and what they may access.
@@ -64,10 +64,18 @@ export const getMemberships = cache(async (userId: string): Promise<Membership[]
  * For pages: the current user's access to a shop for `action`, or a redirect.
  * Not logged in → login page. No access / not allowed → /business.
  */
-export async function requireShopAccess(businessId: string, action: ShopAction = "shop.view"): Promise<ShopAccess & { user: CurrentUser }> {
+export async function requireShopAccess(
+  businessId: string,
+  action: ShopAction = "shop.view",
+  opts: { allowClosed?: boolean } = {},
+): Promise<ShopAccess & { user: CurrentUser }> {
   const user = await requireUser(`/business/${businessId}`);
   const access = await findShopAccess(db, user, businessId);
   if (!access || !can(access.role, action)) redirect("/business");
+  // D-20: a locked shop's dashboard shows only the subscription page (owners) — staff go back to their list.
+  if (!opts.allowClosed && action !== "subscription.manage" && dashboardClosed(access.business.status, access.role)) {
+    redirect(can(access.role, "subscription.manage") ? `/business/${businessId}/subscription` : "/business");
+  }
   return { ...access, user };
 }
 

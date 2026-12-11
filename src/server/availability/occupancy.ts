@@ -2,6 +2,7 @@
  * Holds, blocks and availability queries on top of the vehicle_occupancy table.
  * The exclusion constraint is the final word on overlaps; these functions never retry silently (§17).
  */
+import { lockAt } from "@/server/domain/subscription/stages";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import {
@@ -111,7 +112,7 @@ export async function createHold(
     status: b.status,
     hours: ctx.hours,
     bookingWindowDays: s.bookingWindowDays,
-    lockAt: null, // TODO(Phase 6): scheduled lock time for shops in GRACE
+    lockAt: lockAt(b), // §8.5: nothing may run past the time an unpaid shop locks
     closedUntil: s.closedUntil,
   });
   if (!check.ok) return { ok: false, reason: check.reason, error: REJECTION_MESSAGE[check.reason] };

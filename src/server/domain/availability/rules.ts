@@ -31,7 +31,7 @@ export type BookingShop = {
   hours: DayHours[];
   /** 2 = today + tomorrow (D-12) */
   bookingWindowDays: number;
-  /** When an unpaid shop in grace will lock; null if not scheduled. TODO(Phase 6): filled by subscriptions. */
+  /** When the shop locks if it doesn't pay (end of its trial or paid month + grace); null if not scheduled. */
   lockAt: Date | null;
   /** D-41: the shop closed itself for a while; no pickups before this moment. */
   closedUntil?: Date | null;

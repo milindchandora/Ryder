@@ -3,6 +3,7 @@
  * Rules are checked by the pure `checkBookingRequest`; conflicts by one query on the occupancy table.
  * Results are never cached — availability must always be fresh (D-29).
  */
+import { lockAt } from "@/server/domain/subscription/stages";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import {
@@ -81,7 +82,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       status: c.business.status,
       hours: hoursByShop.get(c.business.id) ?? [],
       bookingWindowDays: c.settings.bookingWindowDays,
-      lockAt: null, // TODO(Phase 6)
+      lockAt: lockAt(c.business),
       closedUntil: c.settings.closedUntil,
     });
     return r.ok ? [{ ...c, hours: r.hours }] : [];

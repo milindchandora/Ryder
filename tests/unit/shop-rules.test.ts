@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { minimumRentPaise, rentCoversFee, rentForHours } from "@/server/domain/pricing/rent";
 import { formatMinutes, parseDayHours, parseHhmm, summarizeHours } from "@/server/domain/shop/opening-hours";
-import { can, isShopEditable, normalizeRegistration } from "@/server/domain/shop/rules";
+import { actionAllowedInState, can, dashboardClosed, isShopEditable, normalizeRegistration } from "@/server/domain/shop/rules";
 import { detectImageExt, isValidStorageKey } from "@/server/integrations/storage";
 
 const prices = { hourlyPricePaise: 60_00, dayPricePaise: 500_00 };
@@ -126,5 +126,32 @@ describe("Google Maps links (D-36)", () => {
       "https://www.google.com/maps/dir/?api=1&destination=12%20RC%20Dutt%20Road%2C%20Alkapuri%2C%20Vadodara",
     );
     expect(directionsUrl({ mapsUrl: "https://maps.app.goo.gl/x", address: "a", area: "b", city: "c" })).toBe("https://maps.app.goo.gl/x");
+  });
+});
+
+describe("locked shops (D-20)", () => {
+  it("allow only viewing and subscribing", () => {
+    expect(actionAllowedInState("LOCKED", "subscription.manage")).toBe(true);
+    expect(actionAllowedInState("LOCKED", "shop.view")).toBe(true);
+    expect(actionAllowedInState("LOCKED", "vehicle.edit")).toBe(false);
+    expect(actionAllowedInState("LOCKED", "booking.handle")).toBe(false);
+    expect(actionAllowedInState("GRACE", "vehicle.edit")).toBe(true);
+  });
+
+  it("can't subscribe before approval, when rejected or suspended", () => {
+    for (const s of ["PENDING_APPROVAL", "REJECTED", "SUSPENDED"] as const) expect(actionAllowedInState(s, "subscription.manage")).toBe(false);
+  });
+
+  it("close the dashboard for owners and staff, not for admins", () => {
+    expect(dashboardClosed("LOCKED", "OWNER")).toBe(true);
+    expect(dashboardClosed("LOCKED", "STAFF")).toBe(true);
+    expect(dashboardClosed("LOCKED", "ADMIN")).toBe(false);
+    expect(dashboardClosed("GRACE", "OWNER")).toBe(false);
+  });
+
+  it("only owners and admins manage the subscription", () => {
+    expect(can("OWNER", "subscription.manage")).toBe(true);
+    expect(can("ADMIN", "subscription.manage")).toBe(true);
+    expect(can("STAFF", "subscription.manage")).toBe(false);
   });
 });

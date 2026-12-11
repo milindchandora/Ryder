@@ -135,6 +135,9 @@ export const businesses = pgTable("businesses", {
   /** D-19: the trial starts at approval. */
   approvedAt: tsz("approved_at"),
   trialEndsAt: tsz("trial_ends_at"),
+  /** Phase 6 (D-48): the plan last paid for, and the end of the last paid month. Null until the first payment. */
+  planId: uuid("plan_id").references(() => plans.id),
+  paidUntil: tsz("paid_until"),
   createdAt: createdAt(),
 });
 
@@ -540,6 +543,54 @@ export const smsOutbox = pgTable(
   (t) => [index("sms_outbox_pending_idx").on(t.status, t.createdAt)],
 );
 
+// ─── Subscriptions (Phase 6) ──────────────────────────────────────────────────
+
+export const subscriptionPaymentStatus = pgEnum("subscription_payment_status", ["CREATED", "PAID", "FAILED"]);
+
+/** D-48: one prepaid month of a plan, paid through a one-time Razorpay order. */
+export const subscriptionPayments = pgTable(
+  "subscription_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plans.id),
+    amountPaise: integer("amount_paise").notNull(),
+    razorpayOrderId: text("razorpay_order_id").notNull().unique(),
+    razorpayPaymentId: text("razorpay_payment_id"),
+    status: subscriptionPaymentStatus("status").notNull().default("CREATED"),
+    /** Set when paid: the month this payment covers. */
+    periodStart: tsz("period_start"),
+    periodEnd: tsz("period_end"),
+    createdAt: createdAt(),
+    paidAt: tsz("paid_at"),
+  },
+  (t) => [
+    index("subscription_payments_business_idx").on(t.businessId, t.createdAt),
+    check("subscription_payments_amount_positive", sql`${t.amountPaise} > 0`),
+  ],
+);
+
+/**
+ * Grace reminders already sent, so each goes out once (§11: days 30, 35, 38, 40).
+ * `coverageEnd` is the end of the trial or paid month the reminder is about; `graceDay` 10 = the lock notice.
+ */
+export const subscriptionReminders = pgTable(
+  "subscription_reminders",
+  {
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    coverageEnd: tsz("coverage_end").notNull(),
+    graceDay: integer("grace_day").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.coverageEnd, t.graceDay] })],
+);
+
 export type User = typeof users.$inferSelect;
 export type Business = typeof businesses.$inferSelect;
 export type MemberRole = (typeof memberRole.enumValues)[number];
@@ -552,3 +603,4 @@ export type Booking = typeof bookings.$inferSelect;
 export type Block = typeof blocks.$inferSelect;
 export type BlockReason = (typeof blockReason.enumValues)[number];
 export type Payment = typeof payments.$inferSelect;
+export type SubscriptionPayment = typeof subscriptionPayments.$inferSelect;

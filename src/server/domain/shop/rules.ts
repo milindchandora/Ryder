@@ -16,7 +16,8 @@ export type ShopAction =
   | "fee.edit" // shop default + per-vehicle reservation fee
   | "lateCharge.edit"
   | "staff.manage"
-  | "acceptMode.set";
+  | "acceptMode.set"
+  | "subscription.manage"; // see the plan, pay for a month (D-48)
 
 const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
@@ -29,6 +30,7 @@ const OWNER_ACTIONS: ShopAction[] = [
   "lateCharge.edit",
   "staff.manage",
   "acceptMode.set", // D-47: owners choose automatic or manual themselves
+  "subscription.manage",
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
@@ -50,6 +52,24 @@ const EDITABLE: readonly BusinessStatus[] = ["PENDING_APPROVAL", "TRIAL", "ACTIV
 
 export function isShopEditable(status: BusinessStatus): boolean {
   return EDITABLE.includes(status);
+}
+
+/** States in which the shop can pay for its plan: after approval, including LOCKED (§11: subscribing restores it). */
+const CAN_SUBSCRIBE: readonly BusinessStatus[] = ["TRIAL", "ACTIVE", "GRACE", "LOCKED"];
+
+/** Whether `action` is possible in this shop state (who may do it is `can`). */
+export function actionAllowedInState(status: BusinessStatus, action: ShopAction): boolean {
+  if (action === "shop.view") return true;
+  if (action === "subscription.manage") return CAN_SUBSCRIBE.includes(status);
+  return isShopEditable(status);
+}
+
+/**
+ * D-20: a LOCKED shop's dashboard is closed except "Subscribe" (and PDF export, Phase 7). Owners and staff are
+ * sent to the subscription page; RYDER admins still see everything.
+ */
+export function dashboardClosed(status: BusinessStatus, role: ShopRole): boolean {
+  return status === "LOCKED" && role !== "ADMIN";
 }
 
 export const SHOP_NOT_EDITABLE = "This shop can't be changed in its current state.";

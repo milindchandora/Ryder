@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export function ShopNav({ businessId, ownerTools }: { businessId: string; ownerTools: boolean }) {
+type NavLink = { href: string; label: string; exact?: boolean };
+
+export function ShopNav({ businessId, ownerTools, closed }: { businessId: string; ownerTools: boolean; closed: boolean }) {
   const pathname = usePathname();
   const base = `/business/${businessId}`;
-  const links = [
+  const subscription: NavLink = { href: `${base}/subscription`, label: "Subscription" };
+  // D-20: a locked shop keeps only "Subscribe".
+  const links: NavLink[] = closed ? (ownerTools ? [subscription] : []) : [
     { href: base, label: "Overview", exact: true },
     { href: `${base}/bookings`, label: "Bookings" },
     { href: `${base}/calendar`, label: "Calendar" },
@@ -15,9 +19,11 @@ export function ShopNav({ businessId, ownerTools }: { businessId: string; ownerT
       ? [
           { href: `${base}/profile`, label: "Profile & settings" },
           { href: `${base}/staff`, label: "Staff" },
+          subscription,
         ]
       : []),
   ];
+  if (links.length === 0) return null;
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-neutral-200">
       {links.map((l) => {

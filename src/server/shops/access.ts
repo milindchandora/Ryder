@@ -5,7 +5,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import { businessMembers, businesses, type Business } from "@/server/db/schema";
-import { can, isShopEditable, type ShopAction, type ShopRole } from "@/server/domain/shop/rules";
+import { actionAllowedInState, can, type ShopAction, type ShopRole } from "@/server/domain/shop/rules";
 
 export type Actor = { id: string; isAdmin: boolean };
 
@@ -42,7 +42,7 @@ export async function authorizeShopAction(
   const access = await findShopAccess(db, actor, businessId);
   if (!access) return { ok: false, reason: "NO_ACCESS" };
   if (!can(access.role, action)) return { ok: false, reason: "FORBIDDEN" };
-  if (action !== "shop.view" && !isShopEditable(access.business.status)) return { ok: false, reason: "NOT_EDITABLE" };
+  if (!actionAllowedInState(access.business.status, action)) return { ok: false, reason: "NOT_EDITABLE" };
   return { ok: true, access };
 }
 

@@ -1,0 +1,395 @@
+/**
+ * Phase 6 gate (§18 Subscriptions): trial → grace → locked on the right IST days with an injected clock;
+ * a locked shop can do nothing but subscribe; resubscribing restores it; plan vehicle limits;
+ * locking with future bookings cancels and refunds them and reverses the shop transfer.
+ */
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import {
+  bookings,
+  businessSettings,
+  businesses,
+  cities,
+  payments,
+  plans,
+  shopTransfers,
+  smsOutbox,
+  subscriptionPayments,
+  users,
+  vehicleTypes,
+  vehicles,
+} from "@/server/db/schema";
+import { approveShop, registerShop } from "@/server/shops/shops";
+import { createVehicle, createVehicles, setVehicleStatus, type VehicleInput } from "@/server/shops/vehicles";
+import { authorizeShopAction } from "@/server/shops/access";
+import { createHold } from "@/server/availability/occupancy";
+import { searchAvailableVehicles } from "@/server/availability/search";
+import { processPayment, startCheckout } from "@/server/bookings/checkout";
+import { markPickup } from "@/server/bookings/shop-actions";
+import { advanceSubscriptions } from "@/server/subscriptions/advance";
+import { processSubscriptionPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
+import type { BookingDeps } from "@/server/bookings/core";
+import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
+import { istDateHourToUtc as at } from "@/lib/time";
+import { createTestDb, fakeClock, resetDb } from "./helpers";
+
+const { db, pool } = createTestDb();
+afterAll(() => pool.end());
+
+// Approved Tue 08 Dec 2026, 15:30 IST → trial ends 00:00 IST 07 Jan 2027, lock at 00:00 IST 17 Jan 2027.
+const APPROVED = "2026-12-08T10:00:00Z";
+const TRIAL_END = new Date("2027-01-06T18:30:00Z");
+const LOCK = new Date("2027-01-16T18:30:00Z");
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+
+class FakeGateway implements PaymentGateway {
+  readonly keyId = "rzp_test_fake";
+  orders = new Map<string, { amountPaise: number; capture?: string }>();
+  payments = new Map<string, GatewayPayment>();
+  refunds: string[] = [];
+  private n = 0;
+  async createOrder(input: { amountPaise: number; capture?: "manual" | "automatic" }) {
+    const orderId = `order_${++this.n}`;
+    this.orders.set(orderId, input);
+    return { orderId };
+  }
+  pay(orderId: string, status: GatewayPayment["status"] = "authorized", amountPaise?: number) {
+    const id = `pay_${++this.n}`;
+    this.payments.set(id, { id, orderId, status, amountPaise: amountPaise ?? this.orders.get(orderId)!.amountPaise });
+    return id;
+  }
+  async fetchPayment(id: string) {
+    return { ...this.payments.get(id)! };
+  }
+  async capture(id: string) {
+    this.payments.get(id)!.status = "captured";
+  }
+  async refund(id: string) {
+    this.payments.get(id)!.status = "refunded";
+    this.refunds.push(id);
+    return { refundId: `rfnd_${id}` };
+  }
+}
+
+let businessId: string;
+let ownerId: string;
+let customerId: string;
+let cityId: string;
+let typeId: string;
+let vehicleId: string;
+let gateway: FakeGateway;
+let t: ReturnType<typeof fakeClock>;
+let deps: BookingDeps;
+let starter: string, growth: string;
+
+const vehicleInput = (reg: string): VehicleInput => ({
+  vehicleTypeId: typeId,
+  brand: "Honda",
+  model: "Activa",
+  registrationNumber: reg,
+  modelYear: "",
+  description: "",
+  hourlyPrice: "60",
+  dayPrice: "500",
+  reservationFee: "100",
+  minDurationHours: "2",
+  securityDeposit: "1000",
+});
+
+beforeEach(async () => {
+  await resetDb(db);
+  const [city] = await db.insert(cities).values({ slug: "vadodara", name: "Vadodara", state: "Gujarat", isActive: true }).returning();
+  const [type] = await db.insert(vehicleTypes).values({ slug: "scooter", name: "Scooter", isEnabled: true }).returning();
+  cityId = city.id;
+  typeId = type.id;
+  const seeded = await db
+    .insert(plans)
+    .values([
+      { name: "Starter", maxVehicles: 10, pricePaise: 500_00 },
+      { name: "Growth", maxVehicles: 25, pricePaise: 1000_00 },
+      { name: "Pro", maxVehicles: 50, pricePaise: 2000_00 },
+    ])
+    .returning();
+  starter = seeded.find((p) => p.name === "Starter")!.id;
+  growth = seeded.find((p) => p.name === "Growth")!.id;
+  const [owner] = await db.insert(users).values({ phone: "+919000000501" }).returning();
+  const [customer] = await db.insert(users).values({ phone: "+919000000502", name: "Ravi" }).returning();
+  ownerId = owner.id;
+  customerId = customer.id;
+  const r = await registerShop(db, owner.id, {
+    name: "Speedy",
+    contactPhone: "9000000501",
+    address: "1 Road",
+    area: "Alkapuri",
+    description: "",
+    cityId: city.id,
+    hours: [0, 1, 2, 3, 4, 5, 6].map((w) => ({ weekday: w as 0, closed: false, open: "08:00", close: "21:00" })),
+  });
+  if (!r.ok) throw new Error(r.error);
+  businessId = r.businessId;
+  await approveShop(db, businessId, new Date(APPROVED));
+  const v = await createVehicle(db, businessId, vehicleInput("GJ06SS0001"), new Date(APPROVED));
+  if (!v.ok) throw new Error(v.error);
+  vehicleId = v.vehicleId;
+  gateway = new FakeGateway();
+  t = fakeClock(APPROVED);
+  deps = { db, clock: t.clock, gateway, appUrl: "http://test" };
+});
+
+const shop = async () => (await db.select().from(businesses).where(eq(businesses.id, businessId)))[0];
+const ownerTexts = async () => (await db.select().from(smsOutbox).where(eq(smsOutbox.toPhone, "+919000000501"))).map((m) => m.template);
+const setNow = (iso: string | Date) => {
+  t.advance(new Date(iso).getTime() - t.clock().getTime());
+};
+
+/** Pays a plan through the fake gateway and processes it like the callback/webhook would. */
+async function subscribe(planId: string) {
+  const o = await startSubscriptionPayment(deps, businessId, planId);
+  if (!o.ok) throw new Error(o.error);
+  const paymentId = gateway.pay(o.orderId, "captured");
+  return { paymentId, result: await processSubscriptionPayment(deps, paymentId) };
+}
+
+describe("trial → grace → locked (IST days)", () => {
+  it("stays in trial until 00:00 IST on day 30, then grace with a reminder", async () => {
+    setNow(new Date(TRIAL_END.getTime() - MIN)); // 23:59 IST, 06 Jan
+    expect((await advanceSubscriptions(deps)).movedToGrace).toBe(0);
+    expect((await shop()).status).toBe("TRIAL");
+
+    setNow(TRIAL_END);
+    const r = await advanceSubscriptions(deps);
+    expect(r).toMatchObject({ movedToGrace: 1, reminders: 1 });
+    expect((await shop()).status).toBe("GRACE");
+    expect(await ownerTexts()).toEqual(["shopGraceReminder"]);
+
+    // Running again (the sweeper runs every minute) sends nothing new.
+    t.advance(MIN);
+    expect(await advanceSubscriptions(deps)).toMatchObject({ movedToGrace: 0, reminders: 0 });
+    expect(await ownerTexts()).toHaveLength(1);
+  });
+
+  it("sends reminders on grace days 0, 5 and 8, then locks at 00:00 IST on day 40 with a notice", async () => {
+    for (const day of [0, 1, 5, 6, 8, 9]) {
+      setNow(new Date(TRIAL_END.getTime() + day * DAY + 10 * MIN));
+      await advanceSubscriptions(deps);
+    }
+    expect(await ownerTexts()).toEqual(["shopGraceReminder", "shopGraceReminder", "shopGraceReminder"]);
+
+    setNow(new Date(LOCK.getTime() - MIN));
+    await advanceSubscriptions(deps);
+    expect((await shop()).status).toBe("GRACE");
+
+    setNow(LOCK);
+    expect((await advanceSubscriptions(deps)).locked).toBe(1);
+    expect((await shop()).status).toBe("LOCKED");
+    expect((await ownerTexts()).filter((x) => x === "shopLocked")).toHaveLength(1);
+
+    // The clock never moves a locked shop again; only a payment does.
+    t.advance(30 * DAY);
+    await advanceSubscriptions(deps);
+    expect((await shop()).status).toBe("LOCKED");
+    expect((await ownerTexts()).filter((x) => x === "shopLocked")).toHaveLength(1);
+  });
+
+  it("a shop going straight from trial to locked (sweeper was down) still locks", async () => {
+    setNow(new Date(LOCK.getTime() + DAY));
+    await advanceSubscriptions(deps);
+    expect((await shop()).status).toBe("LOCKED");
+  });
+
+  it("in grace, a booking may not run past the lock time; search hides such ranges (§8.5)", async () => {
+    setNow("2027-01-16T04:50:00Z"); // 10:20 IST, 16 Jan: lock tonight at midnight
+    await advanceSubscriptions(deps);
+    const tomorrow = await createHold({ db, clock: t.clock }, { customerId, vehicleId, start: at("2027-01-17", 10), end: at("2027-01-17", 12) });
+    expect(tomorrow).toMatchObject({ ok: false, reason: "PAST_LOCK_TIME" });
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at("2027-01-17", 10), end: at("2027-01-17", 12) })).toHaveLength(0);
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at("2027-01-16", 12), end: at("2027-01-16", 15) })).toHaveLength(1);
+  });
+});
+
+describe("locked shop", () => {
+  beforeEach(async () => {
+    setNow(LOCK);
+    await advanceSubscriptions(deps);
+  });
+
+  it("can't change anything but can subscribe (D-20)", async () => {
+    const owner = { id: ownerId, isAdmin: false };
+    expect(await authorizeShopAction(db, owner, businessId, "vehicle.edit")).toMatchObject({ ok: false, reason: "NOT_EDITABLE" });
+    expect(await authorizeShopAction(db, owner, businessId, "block.manage")).toMatchObject({ ok: false, reason: "NOT_EDITABLE" });
+    expect(await authorizeShopAction(db, owner, businessId, "subscription.manage")).toMatchObject({ ok: true });
+  });
+
+  it("is hidden from search, and subscribing restores everything", async () => {
+    setNow("2027-01-20T04:50:00Z");
+    const range = { cityId, start: at("2027-01-20", 12), end: at("2027-01-20", 15) };
+    expect(await searchAvailableVehicles(db, t.clock(), range)).toHaveLength(0);
+
+    const { result } = await subscribe(starter);
+    expect(result).toBe("PAID");
+    const s = await shop();
+    expect(s.status).toBe("ACTIVE");
+    expect(s.planId).toBe(starter);
+    // Paid on 20 Jan (not at midnight): the rest of today + 30 full days → 00:00 IST 20 Feb.
+    expect(s.paidUntil!.toISOString()).toBe("2027-02-19T18:30:00.000Z");
+    expect(await searchAvailableVehicles(db, t.clock(), range)).toHaveLength(1);
+    expect(gateway.orders.get([...gateway.orders.keys()][0])).toMatchObject({ amountPaise: 500_00, capture: "automatic" });
+  });
+});
+
+describe("paying", () => {
+  it("during the trial, the month starts when the trial ends (nothing lost)", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    await subscribe(starter);
+    const s = await shop();
+    expect(s.status).toBe("ACTIVE");
+    expect(s.paidUntil!.toISOString()).toBe("2027-02-05T18:30:00.000Z"); // 07 Jan + 30 days
+    const [p] = await db.select().from(subscriptionPayments);
+    expect(p).toMatchObject({ status: "PAID", periodStart: TRIAL_END });
+    // ACTIVE until the paid month ends, then the usual grace.
+    setNow("2027-02-05T18:30:00Z");
+    await advanceSubscriptions(deps);
+    expect((await shop()).status).toBe("GRACE");
+  });
+
+  it("the same payment processed twice (callback + webhook) extends only once", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    const { paymentId } = await subscribe(starter);
+    expect(await processSubscriptionPayment(deps, paymentId)).toBe("ALREADY_DONE");
+    expect((await shop()).paidUntil!.toISOString()).toBe("2027-02-05T18:30:00.000Z");
+  });
+
+  it("a payment with the wrong amount or a failed one changes nothing", async () => {
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured", 1_00))).toBe("IGNORED");
+    expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "failed"))).toBe("FAILED");
+    expect((await shop()).paidUntil).toBeNull();
+  });
+
+  it("a booking's payment id is not mistaken for a subscription (and the reverse)", async () => {
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    const pay = gateway.pay(o.orderId, "captured");
+    expect(await processPayment(deps, pay)).toBe("IGNORED");
+  });
+});
+
+describe("vehicle limits per plan (10 / 25 / 50)", () => {
+  async function addVehicles(n: number, prefix: string) {
+    const regs = Array.from({ length: n }, (_, i) => `GJ06${prefix}${String(i + 1).padStart(4, "0")}`).join("\n");
+    return createVehicles(db, businessId, vehicleInput("x"), regs, t.clock());
+  }
+
+  it("Starter allows 10 active vehicles; Growth 25", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    await subscribe(starter);
+    expect((await addVehicles(9, "LA")).ok).toBe(true); // 1 + 9 = 10
+    const over = await createVehicle(db, businessId, vehicleInput("GJ06LB0001"), t.clock());
+    expect(over).toMatchObject({ ok: false });
+    if (!over.ok) expect(over.error).toContain("allows 10 active vehicles");
+
+    // Setting one inactive makes room; switching it back on when full is refused.
+    expect((await setVehicleStatus(db, businessId, vehicleId, "INACTIVE")).ok).toBe(true);
+    expect((await createVehicle(db, businessId, vehicleInput("GJ06LB0001"), t.clock())).ok).toBe(true);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE")).ok).toBe(false);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "MAINTENANCE")).ok).toBe(true);
+
+    await subscribe(growth);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE")).ok).toBe(true);
+    expect((await addVehicles(14, "LC")).ok).toBe(true); // 11 + 14 = 25
+    expect((await addVehicles(1, "LD")).ok).toBe(false);
+  });
+
+  it("adding several at once is all or nothing", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    await subscribe(starter);
+    const r = await addVehicles(10, "LE"); // 1 + 10 = 11 > 10
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.error).toContain("you can add 9 more");
+    expect(await db.select().from(vehicles).where(eq(vehicles.businessId, businessId))).toHaveLength(1);
+  });
+
+  it("during the trial the limit is the largest plan's (TODO(OQ-7))", async () => {
+    // Up to 20 at once (D-43): 1 + 20 + 20 + 9 = 50.
+    for (const [n, prefix] of [[20, "LF"], [20, "LK"], [9, "LM"]] as const) expect((await addVehicles(n, prefix)).ok).toBe(true);
+    expect((await createVehicle(db, businessId, vehicleInput("GJ06LG0001"), t.clock())).ok).toBe(false);
+  });
+
+  it("a plan smaller than the active vehicles can't be paid for", async () => {
+    expect((await addVehicles(11, "LH")).ok).toBe(true); // 12 active
+    const r = await startSubscriptionPayment(deps, businessId, starter);
+    expect(r).toMatchObject({ ok: false });
+    expect(gateway.orders.size).toBe(0);
+    expect((await startSubscriptionPayment(deps, businessId, growth)).ok).toBe(true);
+  });
+});
+
+describe("locking with bookings (D-21, §10.5.4)", () => {
+  it("cancels waiting and confirmed bookings, refunds, reverses the transfer; leaves rentals already out", async () => {
+    setNow("2026-12-09T04:50:00Z"); // 10:20 IST, 09 Dec (trial)
+    await db.update(businessSettings).set({ acceptMode: "AUTO" }).where(eq(businessSettings.businessId, businessId));
+    const second = await createVehicle(db, businessId, vehicleInput("GJ06SS0002"), t.clock());
+    const third = await createVehicle(db, businessId, vehicleInput("GJ06SS0003"), t.clock());
+    if (!second.ok || !third.ok) throw new Error("setup");
+
+    const book = async (vid: string, startH: number, endH: number, day = "2026-12-10") => {
+      const c = await startCheckout(deps, { customerId, vehicleId: vid, start: at(day, startH), end: at(day, endH) });
+      if (!c.ok) throw new Error(c.error);
+      const [p] = await db.select().from(payments).where(eq(payments.bookingId, c.bookingId));
+      await processPayment(deps, gateway.pay(p.razorpayOrderId));
+      return c.bookingId;
+    };
+    const confirmed = await book(vehicleId, 12, 15); // AUTO → captured + transferred
+    const out = await book(second.vehicleId, 11, 14, "2026-12-09"); // picked up below
+    await db.update(businessSettings).set({ acceptMode: "MANUAL" }).where(eq(businessSettings.businessId, businessId));
+    const waiting = await book(third.vehicleId, 12, 15); // authorized, waiting for the shop
+
+    setNow("2026-12-09T05:35:00Z"); // 11:05 IST: pick up the 11:00 one
+    expect((await markPickup(deps, businessId, out, ownerId, { documentsVerified: true })).ok).toBe(true);
+
+    // Shop gets locked (e.g. its covered time ran out long ago — simulated by moving the trial end back).
+    await db.update(businesses).set({ trialEndsAt: new Date("2026-11-20T18:30:00Z") }).where(eq(businesses.id, businessId));
+    const r = await advanceSubscriptions(deps);
+    expect(r).toMatchObject({ locked: 1, bookingsCancelled: 2 });
+
+    const status = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0].status;
+    const pay = async (id: string) => (await db.select().from(payments).where(eq(payments.bookingId, id)))[0];
+    expect(await status(confirmed)).toBe("CANCELLED_BY_PLATFORM");
+    expect((await pay(confirmed)).status).toBe("REFUNDED");
+    expect((await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, confirmed)))[0].reversedAt).not.toBeNull();
+    expect(await status(waiting)).toBe("CANCELLED_BY_PLATFORM");
+    expect((await pay(waiting)).status).toBe("RELEASED");
+    expect(await status(out)).toBe("ACTIVE");
+    expect(gateway.refunds).toHaveLength(1);
+
+    const texts = await db.select().from(smsOutbox).where(eq(smsOutbox.template, "customerCancelledByPlatform"));
+    expect(texts.map((m) => m.bookingId).sort()).toEqual([confirmed, waiting].sort());
+
+    // Running again refunds nothing twice.
+    await advanceSubscriptions(deps);
+    expect(gateway.refunds).toHaveLength(1);
+  });
+
+  it("a refund that failed is retried on the next run", async () => {
+    setNow("2026-12-09T04:50:00Z");
+    await db.update(businessSettings).set({ acceptMode: "AUTO" }).where(eq(businessSettings.businessId, businessId));
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at("2026-12-10", 12), end: at("2026-12-10", 15) });
+    if (!c.ok) throw new Error(c.error);
+    const [p] = await db.select().from(payments).where(eq(payments.bookingId, c.bookingId));
+    await processPayment(deps, gateway.pay(p.razorpayOrderId));
+
+    await db.update(businesses).set({ trialEndsAt: new Date("2026-11-20T18:30:00Z") }).where(eq(businesses.id, businessId));
+    const realRefund = gateway.refund.bind(gateway);
+    gateway.refund = async () => {
+      throw new Error("Razorpay down");
+    };
+    await advanceSubscriptions(deps);
+    expect((await db.select().from(payments).where(eq(payments.bookingId, c.bookingId)))[0].status).toBe("CAPTURED");
+
+    gateway.refund = realRefund;
+    await advanceSubscriptions(deps);
+    expect((await db.select().from(payments).where(eq(payments.bookingId, c.bookingId)))[0].status).toBe("REFUNDED");
+  });
+});

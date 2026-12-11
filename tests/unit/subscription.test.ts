@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { activeVehicleLimit, planTooSmallError, vehicleLimitError } from "@/server/domain/subscription/limits";
 import {
   coveredUntil,
   daysUntil,
@@ -95,5 +96,25 @@ describe("paid periods", () => {
     expect(daysUntil(trialEnd, d("2027-01-06T18:29:00Z"))).toBe(1); // 6 Jan 23:59 IST → tomorrow
     expect(daysUntil(trialEnd, d("2027-01-05T19:00:00Z"))).toBe(1); // 6 Jan 00:30 IST
     expect(daysUntil(trialEnd, d("2027-01-05T18:00:00Z"))).toBe(2); // 5 Jan 23:30 IST
+  });
+});
+
+describe("plan vehicle limits (§11)", () => {
+  it("uses the paid plan's limit, else the largest plan's during the trial (OQ-7), else none", () => {
+    expect(activeVehicleLimit(10, 50)).toBe(10);
+    expect(activeVehicleLimit(null, 50)).toBe(50);
+    expect(activeVehicleLimit(null, null)).toBeNull();
+  });
+
+  it("refuses going over the limit and says how many fit", () => {
+    expect(vehicleLimitError(9, 1, 10)).toBeNull();
+    expect(vehicleLimitError(10, 1, 10)).toMatch(/allows 10 active vehicles and you have 10\./);
+    expect(vehicleLimitError(8, 3, 10)).toMatch(/you can add 2 more/);
+    expect(vehicleLimitError(500, 1, null)).toBeNull();
+  });
+
+  it("a plan smaller than the active vehicles can't be chosen", () => {
+    expect(planTooSmallError(10, 10)).toBeNull();
+    expect(planTooSmallError(11, 10)).toMatch(/11 active vehicles/);
   });
 });

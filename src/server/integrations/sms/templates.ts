@@ -58,4 +58,19 @@ export const SMS = {
     text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }) =>
       `RYDER: Pickup at ${formatIstTime(b.startAt)} - ${ride(v)} at ${shop.name}. Bring your ID and licence. Directions: ${shop.directions}`,
   },
+  customerCancelledByPlatform: {
+    dltId: "",
+    text: (v: Vehicle, b: Booking) =>
+      `RYDER: Your booking for ${ride(v)}, ${when(b)} was cancelled by RYDER and your reservation fee of ${formatPaise(b.reservationFeePaise)} is being refunded.`,
+  },
+  shopGraceReminder: {
+    dltId: "",
+    text: (shop: string, lockDate: string, link: string) =>
+      `RYDER: ${shop}'s free trial or paid month has ended. Subscribe before ${lockDate} to keep your vehicles listed: ${link}`,
+  },
+  shopLocked: {
+    dltId: "",
+    text: (shop: string, link: string) =>
+      `RYDER: ${shop} is now locked because the subscription wasn't paid. Your data is kept. Subscribe any time to restore everything: ${link}`,
+  },
 } as const;

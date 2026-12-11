@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 7 · Last updated: 2026-12-11
+> Version 8 · Last updated: 2026-12-12
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -128,6 +128,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-45 | 2026-12-11 | **Pick a specific vehicle of a same-model card.** On a card with several identical vehicles the customer may choose **"Any free one"** (default) or one **registration number** (no separate photos). A picked vehicle that was just taken is not swapped for another; the customer is told and can pick again. The customer sees the vehicle number at checkout, on their booking and in SMS; the shop already sees it. |
 | D-46 | 2026-12-11 | **Light and dark theme for everyone.** A sun/moon switch in the header for customers, owners, staff and admins. The choice is remembered on that device; with no choice yet, RYDER follows the device's own setting. Design: one brand colour (deep teal) on a neutral base; dark mode swaps the colour variables, so every page follows. |
 | D-47 | 2026-12-11 | **Owners choose the accept mode themselves** (replaces "admin sets it" in D-15). In the dashboard's Booking settings the owner picks automatic or "I accept each booking"; it saves at once. Staff see it but can't change it; the admin can still set it for any shop (Admin → Shop settings). Bookings already made keep the mode they were made with (§7). |
+| D-48 | 2026-12-12 | **Owners pay a prepaid month, not an auto-renewing Razorpay Subscription.** On the Subscription page the owner picks a plan and pays one month through a one-time Razorpay order (automatic capture). A payment covers 30 days: it starts where the trial or paid month ends (paying early loses nothing), or now if that has passed (then the rest of today is free). Paying makes the shop `ACTIVE`, including from `GRACE` or `LOCKED`. All trial/grace/lock boundaries are **00:00 IST**: the trial ends at the start of day 30 after the approval day, the lock comes 10 days after the covered time ends. Reminder SMS go out on grace days 0, 5 and 8, plus a lock notice (§11's days 30, 35, 38, 40). A shop can't pay for a plan smaller than its active vehicle count. When a shop locks, bookings still waiting or confirmed and not yet over are cancelled and refunded; rentals already picked up finish normally; a confirmed booking whose time passed without pickup is left for the no-show policy (OQ-5). |
 
 ---
 
@@ -140,6 +141,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | OQ-4 | If the shop's Razorpay share was already paid out to its bank before a lock-refund, how is it recovered? | Refund the customer first; admin is alerted to recover the amount from the shop |
 | OQ-5 | Cancellation / no-show policy | Added later (D-17) |
 | OQ-6 | OTP SMS for the pilot: DLT registration (individual/proprietor) or a provider that handles DLT (e.g. Firebase phone auth)? | Console OTP in development; decide before owners use it on their own phones |
+| OQ-7 | Vehicle limit during the free trial (no plan chosen yet)? | The largest active plan's limit (50 today, read from data); marked `TODO(OQ-7)` |
 
 ---
 

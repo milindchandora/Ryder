@@ -58,6 +58,13 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["staff", `${b}/vehicles/new`, null, "Registration number"],
     ["staff", `${b}/profile`, null, "Opening hours"],
     ["staff", `${b}/staff`, null, "Add staff"],
+    // Phase 6: owners see plans and can pay; staff and customers can't open the page.
+    ["owner", `${b}/subscription`, "Your subscription", null],
+    ["owner", `${b}/subscription`, "Starter", null],
+    ["owner", b, "Free trial until", null],
+    ["staff", `${b}/subscription`, null, "Your subscription"],
+    ["customer", `${b}/subscription`, null, "Your subscription"],
+    ["admin", `${b}/subscription`, "Your subscription", null],
     ["owner", "/business", "Owner", "Register your shop"],
     ["owner", "/admin", null, "Platform overview"],
     ["owner", `${b}/vehicles`, "Add vehicle", null],

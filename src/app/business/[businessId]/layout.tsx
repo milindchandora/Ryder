@@ -2,7 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { requireShopAccess } from "@/server/auth/dal";
-import { STATUS_LABEL, can, isShopEditable } from "@/server/domain/shop/rules";
+import { STATUS_LABEL, can, dashboardClosed, isShopEditable } from "@/server/domain/shop/rules";
+import { coveredUntil, daysUntil, lockAt } from "@/server/domain/subscription/stages";
 import { formatIstDate, formatIstDateTime, systemClock } from "@/lib/time";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db";
@@ -34,11 +35,17 @@ export default function ShopLayout({
 
 async function ShopHeader({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { business, role } = await requireShopAccess(businessId);
+  // The header shows on the subscription page too, so it must not send a locked shop away (allowClosed).
+  const { business, role } = await requireShopAccess(businessId, "shop.view", { allowClosed: true });
+  const now = systemClock();
+  const subscribeHref = `/business/${businessId}/subscription`;
+  const canSubscribe = can(role, "subscription.manage");
+  const paidEnd = coveredUntil(business);
+  const lock = lockAt(business);
   const status = business.status;
   const [settings] = await db.select({ closedUntil: businessSettings.closedUntil }).from(businessSettings).where(eq(businessSettings.businessId, businessId));
   const closedUntil = settings?.closedUntil ?? null;
-  const closed = isClosedNow(closedUntil, systemClock());
+  const closed = isClosedNow(closedUntil, now);
 
   return (
     <div className="space-y-4">
@@ -72,14 +79,42 @@ async function ShopHeader({ params }: { params: Promise<{ businessId: string }> 
         </Banner>
       )}
       {status === "TRIAL" && business.trialEndsAt && (
-        <Banner>Free trial until {formatIstDate(business.trialEndsAt)}.</Banner>
+        <Banner>
+          Free trial until {formatIstDate(business.trialEndsAt)} ({daysLeft(daysUntil(business.trialEndsAt, now))}).{" "}
+          {canSubscribe && <SubscribeLink href={subscribeHref}>See plans</SubscribeLink>}
+        </Banner>
+      )}
+      {status === "GRACE" && paidEnd && lock && (
+        <Banner tone="warn">
+          Your {business.paidUntil ? "paid month" : "free trial"} ended on {formatIstDate(paidEnd)}. Subscribe before{" "}
+          {formatIstDate(lock)} ({daysLeft(daysUntil(lock, now))}) or your vehicles stop being listed and future bookings
+          are cancelled.{" "}
+          {canSubscribe && <SubscribeLink href={subscribeHref}>Subscribe now</SubscribeLink>}
+        </Banner>
+      )}
+      {status === "LOCKED" && (
+        <Banner tone="warn">
+          This shop is locked because the subscription wasn&apos;t paid. Your vehicles aren&apos;t listed. All your data is
+          kept — subscribe to restore everything.
+          {!canSubscribe && " Ask the shop owner to subscribe."}
+        </Banner>
       )}
       {status === "REJECTED" && <Banner tone="warn">This shop was not approved. Contact RYDER support for details.</Banner>}
-      {!isShopEditable(status) && status !== "REJECTED" && (
+      {!isShopEditable(status) && status !== "REJECTED" && status !== "LOCKED" && (
         <Banner tone="warn">This shop is {STATUS_LABEL[status].toLowerCase()}. Changes are turned off.</Banner>
       )}
-      <ShopNav businessId={businessId} ownerTools={can(role, "shop.editProfile")} />
+      <ShopNav businessId={businessId} ownerTools={can(role, "shop.editProfile")} closed={dashboardClosed(status, role)} />
     </div>
+  );
+}
+
+const daysLeft = (n: number) => (n <= 0 ? "today" : n === 1 ? "1 day left" : `${n} days left`);
+
+function SubscribeLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="font-medium underline">
+      {children}
+    </Link>
   );
 }
 
