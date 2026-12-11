@@ -63,6 +63,7 @@ async function Subscription({ params, searchParams }: Props) {
       to: lastDay(q.end),
       daysAfter: Math.max(0, daysUntil(q.end, now)),
       days: q.kind === "UPGRADE" ? q.days : PERIOD_DAYS,
+      diffPaise: q.kind === "UPGRADE" ? q.diffPaise : 0,
       monthlyPaise: p.pricePaise,
     });
   }

@@ -23,8 +23,22 @@ export type PayQuote = {
   to: string;
   daysAfter: number;
   days: number;
+  /** Upgrade only: the monthly price difference it charges for. */
+  diffPaise: number;
   monthlyPaise: number;
 };
+
+/** "₹500 extra × 2 paid months = ₹1,000" or "₹500 extra a month × 17/30 days = ₹284 (rounded up)". */
+function upgradeSum(q: PayQuote): string {
+  const extra = `${formatPaise(q.diffPaise)} extra`;
+  if (q.days % 30 === 0) {
+    const months = q.days / 30;
+    return `${extra} × ${months} paid month${months === 1 ? "" : "s"} = ${formatPaise(q.amountPaise)}`;
+  }
+  const exact = (q.diffPaise * q.days) / 30;
+  const rounded = Math.round(exact) !== q.amountPaise ? " (rounded up)" : "";
+  return `${extra} a month × ${q.days}/30 days = ${formatPaise(q.amountPaise)}${rounded}`;
+}
 
 /** Pays one month of a plan through Razorpay Checkout (D-48). The checkout script declares `window.Razorpay`. */
 export function PayPlanButton(props: {
@@ -168,6 +182,13 @@ export function PayPlanButton(props: {
                 <dt className="text-neutral-600">To pay</dt>
                 <dd className="text-right font-semibold">{formatPaise(order.amountPaise)}</dd>
               </div>
+              {upgrade && (
+                <div className="border-t border-neutral-200 pt-1 text-right text-xs text-neutral-600">
+                  {upgradeSum(next)}
+                  <br />
+                  for the paid time left, {next.from} – {next.to}
+                </div>
+              )}
             </dl>
             <p className="text-center text-xs text-neutral-600">
               {upgrade

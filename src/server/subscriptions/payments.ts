@@ -123,12 +123,10 @@ export async function processSubscriptionPayment(deps: BookingDeps, razorpayPaym
         .where(eq(subscriptionPayments.id, p.id));
 
     if (p.kind === "UPGRADE") {
-      // The bigger plan covers the paid time left; the end date stays and later months renew at this plan.
+      // The bigger plan covers all the paid time left, from now; the end date stays and later months renew at it.
       // (If the paid time ran out before the money arrived, the period is empty and only the renewal plan changes.)
-      const from = (await paidFrom(tx as unknown as Db, shop.id, now)) ?? now;
-      const start = from > now ? from : now;
-      const end = shop.paidUntil && shop.paidUntil > start ? shop.paidUntil : start;
-      await markPaid(start, end);
+      const end = shop.paidUntil && shop.paidUntil > now ? shop.paidUntil : now;
+      await markPaid(now, end);
       await tx.update(businesses).set({ planId: p.planId }).where(eq(businesses.id, shop.id));
       return "PAID" as const;
     }

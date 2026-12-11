@@ -133,7 +133,7 @@ describe("upgrade or month (D-49)", () => {
   it("upgrading mid-month pays the difference for the days left, rounded up; the end date stays", () => {
     const now = d("2027-01-20T04:30:00Z"); // 10:00 IST, 20 Jan → 17 days left (20 Jan … 05 Feb)
     const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "UPGRADE", days: 17, start: now, end: state.paidUntil });
+    expect(q).toMatchObject({ kind: "UPGRADE", days: 17, start: now, end: state.paidUntil, diffPaise: 500_00 });
     expect(q.amountPaise).toBe(284_00); // 500 × 17/30 = 283.33 → ₹284
   });
 
@@ -142,10 +142,16 @@ describe("upgrade or month (D-49)", () => {
     expect(q).toMatchObject({ kind: "UPGRADE", days: 1, amountPaise: 17_00 }); // 16.67 → ₹17
   });
 
-  it("an upgrade bought in the trial covers the paid month ahead, from its start", () => {
+  it("during the trial a bigger plan is just a month (the trial already has the largest limit)", () => {
     const now = d("2026-12-20T06:00:00Z");
     const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "UPGRADE", days: 30, start: paidFrom, amountPaise: 500_00 });
+    expect(q).toMatchObject({ kind: "MONTH", start: state.paidUntil, amountPaise: 1000_00 });
+  });
+
+  it("an upgrade covers every month paid ahead, so the limit never drops back", () => {
+    const twoMonths = { trialEndsAt: state.trialEndsAt, paidUntil: d("2027-03-07T18:30:00Z") }; // through 07 Mar
+    const q = quoteSubscription({ now: d("2027-01-07T04:30:00Z"), state: twoMonths, paidFrom, current: starter, target: growth });
+    expect(q).toMatchObject({ kind: "UPGRADE", days: 60, amountPaise: 1000_00, diffPaise: 500_00 }); // ₹500 × 2 months
   });
 
   it("the same plan, a smaller plan, or no paid time left is a month after the covered time", () => {
