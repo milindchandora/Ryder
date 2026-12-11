@@ -14,6 +14,10 @@ const lanAddresses = Object.values(networkInterfaces())
 const nextConfig: NextConfig = {
   allowedDevOrigins: lanAddresses,
   cacheComponents: true,
+  // The booking PDF reads its fonts from disk at run time; ship them with that route.
+  outputFileTracingIncludes: {
+    "/business/\\[businessId\\]/export/pdf": ["./src/server/export/fonts/**/*"],
+  },
   partialPrefetching: true,
   experimental: {
     // Vehicle photos are uploaded through a server action (max 5 MB each, checked on the server).

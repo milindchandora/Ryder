@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { minimumRentPaise, rentCoversFee, rentForHours } from "@/server/domain/pricing/rent";
 import { formatMinutes, parseDayHours, parseHhmm, summarizeHours } from "@/server/domain/shop/opening-hours";
-import { actionAllowedInState, can, dashboardClosed, isShopEditable, normalizeRegistration } from "@/server/domain/shop/rules";
+import { actionAllowedInState, can, dashboardClosed, isShopEditable, normalizeRegistration, openWhenClosed } from "@/server/domain/shop/rules";
 import { detectImageExt, isValidStorageKey } from "@/server/integrations/storage";
 
 const prices = { hourlyPricePaise: 60_00, dayPricePaise: 500_00 };
@@ -153,5 +153,18 @@ describe("locked shops (D-20)", () => {
     expect(can("OWNER", "subscription.manage")).toBe(true);
     expect(can("ADMIN", "subscription.manage")).toBe(true);
     expect(can("STAFF", "subscription.manage")).toBe(false);
+  });
+});
+
+describe("booking PDF permission (§6, D-22)", () => {
+  it("owners and admins may export, staff may not; it works in every shop state, locked included", () => {
+    expect(can("OWNER", "export.pdf")).toBe(true);
+    expect(can("ADMIN", "export.pdf")).toBe(true);
+    expect(can("STAFF", "export.pdf")).toBe(false);
+    for (const st of ["PENDING_APPROVAL", "TRIAL", "ACTIVE", "GRACE", "LOCKED", "SUSPENDED", "REJECTED"] as const) {
+      expect(actionAllowedInState(st, "export.pdf")).toBe(true);
+    }
+    expect(openWhenClosed("export.pdf")).toBe(true);
+    expect(openWhenClosed("vehicle.edit")).toBe(false);
   });
 });

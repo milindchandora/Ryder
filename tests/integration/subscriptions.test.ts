@@ -30,6 +30,8 @@ import { advanceSubscriptions } from "@/server/subscriptions/advance";
 import { shopVehicleLimit } from "@/server/subscriptions/limits";
 import { processSubscriptionPayment, startBoosterPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
 import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions/boosters";
+import { loadShopReport } from "@/server/export/bookings";
+import { renderBookingPdf } from "@/server/export/pdf";
 import type { BookingDeps } from "@/server/bookings/core";
 import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
 import { istDateHourToUtc as at } from "@/lib/time";
@@ -223,6 +225,7 @@ describe("locked shop", () => {
     expect(await authorizeShopAction(db, owner, businessId, "vehicle.edit")).toMatchObject({ ok: false, reason: "NOT_EDITABLE" });
     expect(await authorizeShopAction(db, owner, businessId, "block.manage")).toMatchObject({ ok: false, reason: "NOT_EDITABLE" });
     expect(await authorizeShopAction(db, owner, businessId, "subscription.manage")).toMatchObject({ ok: true });
+    expect(await authorizeShopAction(db, owner, businessId, "export.pdf")).toMatchObject({ ok: true }); // D-22
   });
 
   it("is hidden from search, and subscribing restores everything", async () => {
@@ -555,5 +558,48 @@ describe("recharges and extra vehicles (D-50)", () => {
     expect(await warnBoostersEnding(deps)).toBe(0);
     setNow(new Date(MONTH_END.getTime() + MIN));
     expect(await enforceVehicleLimits(deps)).toBe(0);
+  });
+});
+
+describe("booking PDF (§12, D-22, D-23)", () => {
+  it("lists every vehicle's bookings in the range, counts money only for served ones, and renders while locked", async () => {
+    setNow("2026-12-09T04:50:00Z"); // 10:20 IST, 09 Dec
+    const second = await createVehicle(db, businessId, vehicleInput("GJ06SS0002"), t.clock());
+    if (!second.ok) throw new Error("setup");
+    const pay = async (bookingId: string) => {
+      const [p] = await db.select().from(payments).where(eq(payments.bookingId, bookingId));
+      await processPayment(deps, gateway.pay(p.razorpayOrderId));
+    };
+    await db.update(businessSettings).set({ acceptMode: "AUTO" }).where(eq(businessSettings.businessId, businessId));
+    const confirmed = await startCheckout(deps, { customerId, vehicleId, start: at("2026-12-10", 12), end: at("2026-12-10", 15) });
+    if (!confirmed.ok) throw new Error(confirmed.error);
+    await pay(confirmed.bookingId); // AUTO: confirmed, ₹180 rent
+    await db.update(businessSettings).set({ acceptMode: "MANUAL" }).where(eq(businessSettings.businessId, businessId));
+    const waiting = await startCheckout(deps, { customerId, vehicleId: second.vehicleId, start: at("2026-12-10", 9), end: at("2026-12-10", 11) });
+    if (!waiting.ok) throw new Error(waiting.error);
+    await pay(waiting.bookingId); // waiting for the shop: listed, not counted
+    const unpaid = await startCheckout(deps, { customerId, vehicleId: second.vehicleId, start: at("2026-12-10", 16), end: at("2026-12-10", 18) });
+    expect(unpaid.ok).toBe(true); // still paying: not listed
+
+    await db.update(businesses).set({ status: "LOCKED" }).where(eq(businesses.id, businessId));
+    expect(await authorizeShopAction(db, { id: ownerId, isAdmin: false }, businessId, "export.pdf")).toMatchObject({ ok: true });
+
+    const data = await loadShopReport(db, businessId, { from: "2026-12-10", to: "2026-12-11" });
+    const r = data.report;
+    expect(r).toMatchObject({ listed: 2, counted: 1, hours: 3, money: { rentPaise: 180_00, feePaise: 100_00, balancePaise: 80_00, latePaise: 0 } });
+    expect(r.sections.map((x) => [x.vehicle.registrationNumber, x.bookings.length, x.counted])).toEqual([
+      ["GJ06SS0001", 1, 1],
+      ["GJ06SS0002", 1, 0],
+    ]);
+    expect(r.sections[0].busyPercent).toBe(12); // 3 h of 2 × 13 open hours
+    expect(r.statusCounts).toEqual([
+      { status: "CONFIRMED", count: 1 },
+      { status: "PENDING_ACCEPTANCE", count: 1 },
+    ]);
+    // The day before has nothing; one day alone works too.
+    expect((await loadShopReport(db, businessId, { from: "2026-12-09", to: "2026-12-09" })).report.listed).toBe(0);
+
+    const pdf = await renderBookingPdf(data, t.clock());
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

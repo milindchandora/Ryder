@@ -17,7 +17,8 @@ export type ShopAction =
   | "lateCharge.edit"
   | "staff.manage"
   | "acceptMode.set"
-  | "subscription.manage"; // see the plan, pay for a month (D-48)
+  | "subscription.manage" // see the plan, pay for a month (D-48)
+  | "export.pdf"; // download the booking PDF (§12, D-23)
 
 const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
@@ -31,6 +32,7 @@ const OWNER_ACTIONS: ShopAction[] = [
   "staff.manage",
   "acceptMode.set", // D-47: owners choose automatic or manual themselves
   "subscription.manage",
+  "export.pdf",
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {
@@ -59,13 +61,18 @@ const CAN_SUBSCRIBE: readonly BusinessStatus[] = ["TRIAL", "ACTIVE", "GRACE", "L
 
 /** Whether `action` is possible in this shop state (who may do it is `can`). */
 export function actionAllowedInState(status: BusinessStatus, action: ShopAction): boolean {
-  if (action === "shop.view") return true;
+  if (action === "shop.view" || action === "export.pdf") return true; // D-22: past records, in every state
   if (action === "subscription.manage") return CAN_SUBSCRIBE.includes(status);
   return isShopEditable(status);
 }
 
+/** D-20, D-22: what a locked shop still opens — Subscribe and the booking PDF. */
+export function openWhenClosed(action: ShopAction): boolean {
+  return action === "subscription.manage" || action === "export.pdf";
+}
+
 /**
- * D-20: a LOCKED shop's dashboard is closed except "Subscribe" (and PDF export, Phase 7). Owners and staff are
+ * D-20: a LOCKED shop's dashboard is closed except "Subscribe" and PDF export. Owners and staff are
  * sent to the subscription page; RYDER admins still see everything.
  */
 export function dashboardClosed(status: BusinessStatus, role: ShopRole): boolean {

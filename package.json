@@ -19,6 +19,7 @@
     "verify:roles": "tsx --conditions=react-server --env-file=.env.local scripts/verify-roles.ts"
   },
   "dependencies": {
+    "@react-pdf/renderer": "^4.9.2",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
     "pg": "^8.23.1",

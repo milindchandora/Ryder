@@ -12,7 +12,7 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every vehicle and its bookings (also while locked) |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
@@ -37,7 +37,7 @@ Launching first in Vadodara, Gujarat.
 
 ## Tech stack
 
-**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · planned: MSG91 (SMS), Cloudflare R2 (photos)
+**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · **@react-pdf/renderer** (booking PDFs) · planned: MSG91 (SMS), Cloudflare R2 (photos)
 
 ## Tests
 

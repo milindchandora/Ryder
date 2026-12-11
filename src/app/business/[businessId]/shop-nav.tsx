@@ -9,8 +9,9 @@ export function ShopNav({ businessId, ownerTools, closed }: { businessId: string
   const pathname = usePathname();
   const base = `/business/${businessId}`;
   const subscription: NavLink = { href: `${base}/subscription`, label: "Subscription" };
-  // D-20: a locked shop keeps only "Subscribe".
-  const links: NavLink[] = closed ? (ownerTools ? [subscription] : []) : [
+  const pdf: NavLink = { href: `${base}/export`, label: "Booking PDF" };
+  // D-20, D-22: a locked shop keeps only "Subscribe" and the booking PDF.
+  const links: NavLink[] = closed ? (ownerTools ? [subscription, pdf] : []) : [
     { href: base, label: "Overview", exact: true },
     { href: `${base}/bookings`, label: "Bookings" },
     { href: `${base}/calendar`, label: "Calendar" },
@@ -20,6 +21,7 @@ export function ShopNav({ businessId, ownerTools, closed }: { businessId: string
           { href: `${base}/profile`, label: "Profile & settings" },
           { href: `${base}/staff`, label: "Staff" },
           subscription,
+          pdf,
         ]
       : []),
   ];
