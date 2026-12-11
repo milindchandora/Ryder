@@ -59,14 +59,16 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["staff", `${b}/profile`, null, "Opening hours"],
     ["staff", `${b}/staff`, null, "Add staff"],
     // Phase 6: owners see plans and can pay; staff and customers can't open the page.
-    ["owner", `${b}/subscription`, "Your subscription", null],
+    ["owner", `${b}/subscription`, "days left", null],
     ["owner", `${b}/subscription`, "Starter", null],
+    ["owner", `${b}/subscription`, "Top up 30 days", null], // the fuel-gauge page's main button
+    ["owner", `${b}/subscription`, "Other plans", null],
     ["owner", `${b}/subscription`, null, 'disabled=""'], // every plan's Pay button must be usable
     ["owner", b, `${b}/subscription`, null], // owners have the Subscription link…
     ["staff", b, null, `${b}/subscription`], // …staff don't
-    ["staff", `${b}/subscription`, null, "Your subscription"],
-    ["customer", `${b}/subscription`, null, "Your subscription"],
-    ["admin", `${b}/subscription`, "Your subscription", null],
+    ["staff", `${b}/subscription`, null, "Top up 30 days"],
+    ["customer", `${b}/subscription`, null, "Top up 30 days"],
+    ["admin", `${b}/subscription`, "Top up 30 days", null],
     ["owner", "/business", "Owner", "Register your shop"],
     ["owner", "/admin", null, "Platform overview"],
     ["owner", `${b}/vehicles`, "Add vehicle", null],

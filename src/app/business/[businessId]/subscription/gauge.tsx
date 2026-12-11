@@ -1,0 +1,49 @@
+/**
+ * The subscription "fuel gauge" (chosen by the owner, 2026-12-12): days left as a half-circle meter.
+ * Teal while covered, amber in grace, red in the last 3 days before the lock and when locked.
+ */
+export type GaugeTone = "ok" | "warn" | "danger";
+
+const STROKE: Record<GaugeTone, string> = {
+  ok: "stroke-brand",
+  warn: "stroke-amber-500",
+  danger: "stroke-red-600",
+};
+const ARC = Math.PI * 120; // length of the half circle drawn below
+
+export function Gauge({ left, total, tone, label }: { left: number; total: number; tone: GaugeTone; label: string }) {
+  const filled = Math.max(0, Math.min(1, total > 0 ? left / total : 0)) * ARC;
+  return (
+    <div className="relative mx-auto w-full max-w-[300px]">
+      <svg viewBox="0 0 300 170" className="w-full" role="img" aria-label={`${left} ${label}`}>
+        <path
+          d="M 30 150 A 120 120 0 0 1 270 150"
+          fill="none"
+          strokeWidth="22"
+          strokeLinecap="round"
+          className="stroke-neutral-200"
+        />
+        {filled > 0 && (
+          <path
+            d="M 30 150 A 120 120 0 0 1 270 150"
+            fill="none"
+            strokeWidth="22"
+            strokeLinecap="round"
+            strokeDasharray={`${filled} ${ARC + 40}`}
+            className={STROKE[tone]}
+          />
+        )}
+        <text x="20" y="168" fontSize="12" className="fill-neutral-500">
+          E
+        </text>
+        <text x="272" y="168" fontSize="12" className="fill-neutral-500">
+          F
+        </text>
+      </svg>
+      <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
+        <span className="text-5xl font-extrabold leading-none">{left}</span>
+        <span className="mt-1 text-sm text-neutral-600">{label}</span>
+      </div>
+    </div>
+  );
+}

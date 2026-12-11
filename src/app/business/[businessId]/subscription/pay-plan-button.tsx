@@ -10,7 +10,7 @@ import { completeSubscriptionAction, startSubscriptionAction } from "@/app/busin
 type Order = { orderId: string; amountPaise: number; keyId: string; planName: string; phone: string };
 
 /** Pays one month of a plan through Razorpay Checkout (D-48). The checkout script declares `window.Razorpay`. */
-export function PayPlanButton(props: { businessId: string; planId: string; pricePaise: number; label: string }) {
+export function PayPlanButton(props: { businessId: string; planId: string; pricePaise: number; label: string; big?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,17 +64,18 @@ export function PayPlanButton(props: { businessId: string; planId: string; price
     rzp.open();
   }
 
+  const size = props.big ? "h-14 rounded-2xl text-base" : "min-h-11";
   return (
     <div className="space-y-2">
       {/* Every plan card renders this; Next loads the script once. Don't wait for an onReady per card: only the
           first card would get it, leaving the others disabled. open() checks window.Razorpay instead. */}
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       {order ? (
-        <button type="button" onClick={() => open(order)} disabled={busy} className={`${BUTTON.primary} w-full`}>
+        <button type="button" onClick={() => open(order)} disabled={busy} className={`${BUTTON.primary} w-full ${size}`}>
           {busy ? "Waiting for payment…" : `Continue to pay ${formatPaise(order.amountPaise)}`}
         </button>
       ) : (
-        <button type="button" onClick={prepare} disabled={busy} className={`${BUTTON.primary} w-full`}>
+        <button type="button" onClick={prepare} disabled={busy} className={`${BUTTON.primary} w-full ${size}`}>
           {busy ? "Preparing…" : `${props.label} · ${formatPaise(props.pricePaise)}`}
         </button>
       )}
