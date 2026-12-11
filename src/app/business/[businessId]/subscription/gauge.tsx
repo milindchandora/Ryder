@@ -15,7 +15,7 @@ export function Gauge({ left, total, tone, label }: { left: number; total: numbe
   const filled = Math.max(0, Math.min(1, total > 0 ? left / total : 0)) * ARC;
   return (
     <div className="relative mx-auto w-full max-w-[300px]">
-      <svg viewBox="0 0 300 170" className="w-full" role="img" aria-label={`${left} ${label}`}>
+      <svg viewBox="0 0 300 188" className="w-full" role="img" aria-label={`${left} ${label}`}>
         <path
           d="M 30 150 A 120 120 0 0 1 270 150"
           fill="none"
@@ -33,14 +33,15 @@ export function Gauge({ left, total, tone, label }: { left: number; total: numbe
             className={STROKE[tone]}
           />
         )}
-        <text x="20" y="168" fontSize="12" className="fill-neutral-500">
+        {/* Centred under the arc's two ends (x 30 and 270; the round caps reach y 161). */}
+        <text x="30" y="182" fontSize="13" fontWeight="600" textAnchor="middle" className="fill-neutral-500">
           E
         </text>
-        <text x="272" y="168" fontSize="12" className="fill-neutral-500">
+        <text x="270" y="182" fontSize="13" fontWeight="600" textAnchor="middle" className="fill-neutral-500">
           F
         </text>
       </svg>
-      <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
+      <div className="absolute inset-x-0 bottom-6 flex flex-col items-center">
         <span className="text-5xl font-extrabold leading-none">{left}</span>
         <span className="mt-1 text-sm text-neutral-600">{label}</span>
       </div>
