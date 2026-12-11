@@ -97,7 +97,11 @@ async function Subscription({ params, searchParams }: Props) {
 
   return (
     <div className="space-y-6">
-      {returned && RETURN_MESSAGE[returned] && (
+      {returned === "done" && history[0] ? (
+        <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          {paidMessage(history[0], now)}
+        </p>
+      ) : returned && returned !== "done" && RETURN_MESSAGE[returned] && (
         <p
           className={`rounded-lg border px-4 py-3 text-sm ${returned === "done" ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
         >
@@ -274,8 +278,24 @@ function gaugeFor(status: string, end: Date | null, lock: Date | null, now: Date
   };
 }
 
+/** After paying: what the latest payment bought, in the owner's words. */
+function paidMessage(
+  h: { kind: string; extraVehicles: number | null; planName: string; amountPaise: number; periodStart: Date | null; periodEnd: Date | null },
+  now: Date,
+): string {
+  const paid = `Payment of ${formatPaise(h.amountPaise)} received.`;
+  const last = formatIstDate(new Date(h.periodEnd!.getTime() - 1));
+  if (h.kind === "BOOSTER") {
+    const n = h.extraVehicles ?? 0;
+    return `${paid} ${n} extra vehicle${n === 1 ? " is" : "s are"} added, until ${last}. You can switch ${n === 1 ? "it" : "them"} on in Vehicles now.`;
+  }
+  const from = formatIstDate(h.periodStart!);
+  return h.periodStart! > now
+    ? `${paid} Your ${h.planName} month is booked from ${from} to ${last}, starting right after your current time.`
+    : `${paid} Your ${h.planName} plan is active from ${from} to ${last}.`;
+}
+
 const RETURN_MESSAGE: Record<string, string> = {
-  done: "Payment received. Thank you — your month is added below.",
   pending: "Your payment is still being processed. This page will show it once Razorpay confirms.",
   failed: "The payment didn't go through. No money was taken for it — you can try again.",
 };
