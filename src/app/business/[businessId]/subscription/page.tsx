@@ -84,7 +84,6 @@ async function Subscription({ params }: Props) {
                       planId={p.id}
                       pricePaise={p.pricePaise}
                       label={p.id === business.planId ? "Renew" : "Pay"}
-                      primary={p.id === business.planId || (!current && p === plans.find((q) => q.maxVehicles >= active))}
                     />
                   )}
                 </li>

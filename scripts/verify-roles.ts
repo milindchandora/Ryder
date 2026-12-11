@@ -61,6 +61,7 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     // Phase 6: owners see plans and can pay; staff and customers can't open the page.
     ["owner", `${b}/subscription`, "Your subscription", null],
     ["owner", `${b}/subscription`, "Starter", null],
+    ["owner", `${b}/subscription`, null, 'disabled=""'], // every plan's Pay button must be usable
     ["owner", b, "Free trial until", null],
     ["staff", `${b}/subscription`, null, "Your subscription"],
     ["customer", `${b}/subscription`, null, "Your subscription"],
