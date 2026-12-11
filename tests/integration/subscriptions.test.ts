@@ -31,6 +31,8 @@ import { processSubscriptionPayment, startSubscriptionPayment } from "@/server/s
 import type { BookingDeps } from "@/server/bookings/core";
 import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
 import { istDateHourToUtc as at } from "@/lib/time";
+import { createHmac } from "node:crypto";
+import { handlePaymentReturn } from "@/server/payments/return";
 import { createTestDb, fakeClock, resetDb } from "./helpers";
 
 const { db, pool } = createTestDb();
@@ -391,5 +393,47 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
     gateway.refund = realRefund;
     await advanceSubscriptions(deps);
     expect((await db.select().from(payments).where(eq(payments.bookingId, c.bookingId)))[0].status).toBe("REFUNDED");
+  });
+});
+
+describe("Razorpay redirect-mode return (card/netbanking on phones)", () => {
+  const SECRET = "test_secret";
+  const sign = (orderId: string, paymentId: string) => createHmac("sha256", SECRET).update(`${orderId}|${paymentId}`).digest("hex");
+
+  it("a signed subscription payment is applied and the owner goes back to the subscription page", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    const pid = gateway.pay(o.orderId, "captured");
+    const to = await handlePaymentReturn(deps, SECRET, { orderId: o.orderId, paymentId: pid, signature: sign(o.orderId, pid) });
+    expect(to).toBe(`/business/${businessId}/subscription?payment=done`);
+    expect((await shop()).paidUntil!.toISOString()).toBe("2027-02-05T18:30:00.000Z");
+  });
+
+  it("a failed attempt or a forged signature changes nothing", async () => {
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    const pid = gateway.pay(o.orderId, "captured");
+    expect(await handlePaymentReturn(deps, SECRET, { orderId: o.orderId, paymentId: null, signature: null })).toBe(
+      `/business/${businessId}/subscription?payment=failed`,
+    );
+    expect(await handlePaymentReturn(deps, SECRET, { orderId: o.orderId, paymentId: pid, signature: "0".repeat(64) })).toContain("payment=failed");
+    expect((await shop()).paidUntil).toBeNull();
+    expect(await handlePaymentReturn(deps, SECRET, { orderId: "order_unknown", paymentId: pid, signature: "x" })).toBe("/");
+  });
+
+  it("a signed booking payment is processed and the customer goes to the booking", async () => {
+    setNow("2026-12-09T04:50:00Z");
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at("2026-12-09", 12), end: at("2026-12-09", 15) });
+    if (!c.ok) throw new Error(c.error);
+    const [p] = await db.select().from(payments).where(eq(payments.bookingId, c.bookingId));
+    const pid = gateway.pay(p.razorpayOrderId);
+    expect(await handlePaymentReturn(deps, SECRET, { orderId: p.razorpayOrderId, paymentId: null, signature: null })).toBe(
+      `/checkout/${c.bookingId}?payment=failed`,
+    );
+    expect(await handlePaymentReturn(deps, SECRET, { orderId: p.razorpayOrderId, paymentId: pid, signature: sign(p.razorpayOrderId, pid) })).toBe(
+      `/bookings/${c.bookingId}`,
+    );
+    expect((await db.select().from(bookings).where(eq(bookings.id, c.bookingId)))[0].status).toBe("PENDING_ACCEPTANCE");
   });
 });

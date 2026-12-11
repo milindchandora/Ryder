@@ -40,6 +40,11 @@ export function PayPlanButton(props: { businessId: string; planId: string; price
       name: "RYDER",
       description: `${o.planName} plan · 1 month`,
       prefill: { contact: o.phone },
+      // Redirect mode: the bank/OTP page opens in this tab and Razorpay posts the result back to us. Phone browsers
+      // block or lose the pop-up window it uses otherwise, leaving card and netbanking payments stuck (UPI apps
+      // didn't need it). The callback verifies Razorpay's signature and returns the payer to the right page.
+      redirect: true,
+      callback_url: `${window.location.origin}/api/payments/razorpay/callback`,
       config: {
         display: {
           hide: [{ method: "wallet" }, { method: "paylater" }, { method: "emi" }, { method: "cardless_emi" }],

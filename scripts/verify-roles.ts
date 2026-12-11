@@ -62,7 +62,8 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["owner", `${b}/subscription`, "Your subscription", null],
     ["owner", `${b}/subscription`, "Starter", null],
     ["owner", `${b}/subscription`, null, 'disabled=""'], // every plan's Pay button must be usable
-    ["owner", b, "Free trial until", null],
+    ["owner", b, `${b}/subscription`, null], // owners have the Subscription link…
+    ["staff", b, null, `${b}/subscription`], // …staff don't
     ["staff", `${b}/subscription`, null, "Your subscription"],
     ["customer", `${b}/subscription`, null, "Your subscription"],
     ["admin", `${b}/subscription`, "Your subscription", null],

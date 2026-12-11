@@ -67,6 +67,11 @@ export function PayButton(props: {
       name: "RYDER",
       description: props.description,
       prefill: { contact: props.phone, name },
+      // Redirect mode: the bank/OTP page opens in this tab and Razorpay posts the result back to us. Phone browsers
+      // block or lose the pop-up window it uses otherwise, leaving card and netbanking payments stuck (UPI apps
+      // didn't need it). The callback verifies Razorpay's signature and returns the payer to the right page.
+      redirect: true,
+      callback_url: `${window.location.origin}/api/payments/razorpay/callback`,
       // Razorpay's window gives up when our hold does, not after its own ~12 minutes.
       timeout: secondsLeft,
       // Only UPI, cards and netbanking: wallets ask for an email we don't collect (D-24), and pay-later/EMI

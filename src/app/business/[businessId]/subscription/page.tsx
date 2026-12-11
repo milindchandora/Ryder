@@ -10,18 +10,19 @@ import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/li
 import { listActivePlans, listSubscriptionPayments } from "@/server/subscriptions/payments";
 import { PayPlanButton } from "./pay-plan-button";
 
-type Props = { params: Promise<{ businessId: string }> };
+type Props = { params: Promise<{ businessId: string }>; searchParams: Promise<{ payment?: string }> };
 
-export default function SubscriptionPage({ params }: Props) {
+export default function SubscriptionPage({ params, searchParams }: Props) {
   return (
     <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
-      <Subscription params={params} />
+      <Subscription params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Subscription({ params }: Props) {
+async function Subscription({ params, searchParams }: Props) {
   const { businessId } = await params;
+  const returned = (await searchParams).payment;
   const { business } = await requireShopAccess(businessId, "subscription.manage");
   const now = systemClock();
   const [plans, history, active, limit] = await Promise.all([
@@ -38,6 +39,11 @@ async function Subscription({ params }: Props) {
 
   return (
     <div className="space-y-6">
+      {returned && RETURN_MESSAGE[returned] && (
+        <p className={`rounded-lg border px-4 py-3 text-sm ${returned === "done" ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+          {RETURN_MESSAGE[returned]}
+        </p>
+      )}
       <Card title="Your subscription">
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <Row label="Plan">{current ? current.name : business.status === "TRIAL" ? "Free trial" : "None yet"}</Row>
@@ -114,6 +120,12 @@ async function Subscription({ params }: Props) {
     </div>
   );
 }
+
+const RETURN_MESSAGE: Record<string, string> = {
+  done: "Payment received. Thank you — your month is added below.",
+  pending: "Your payment is still being processed. This page will show it once Razorpay confirms.",
+  failed: "The payment didn't go through. No money was taken for it — you can try again.",
+};
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (

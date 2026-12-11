@@ -15,23 +15,24 @@ import { PayButton } from "./pay-button";
 
 export const metadata = { title: "Checkout · RYDER" };
 
-type Props = { params: Promise<{ bookingId: string }> };
+type Props = { params: Promise<{ bookingId: string }>; searchParams: Promise<{ payment?: string }> };
 
-export default function CheckoutPage({ params }: Props) {
+export default function CheckoutPage({ params, searchParams }: Props) {
   return (
     <>
       <SiteHeader />
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
-          <Checkout params={params} />
+          <Checkout params={params} searchParams={searchParams} />
         </Suspense>
       </main>
     </>
   );
 }
 
-async function Checkout({ params }: Props) {
+async function Checkout({ params, searchParams }: Props) {
   const { bookingId } = await params;
+  const failed = (await searchParams).payment === "failed";
   const user = await requireUser(`/checkout/${bookingId}`);
   const ctx = await loadBookingContext(db, bookingId);
   if (!ctx || ctx.customer.id !== user.id) notFound();
@@ -69,6 +70,11 @@ async function Checkout({ params }: Props) {
             <span>We&apos;re holding this vehicle for you</span>
             <Countdown until={b.holdExpiresAt!.toISOString()} doneText="0:00" className="text-lg font-bold" />
           </p>
+          {failed && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+              The payment didn&apos;t go through. No money was taken for it — you can try again.
+            </p>
+          )}
           <PayButton
             bookingId={b.id}
             keyId={getPaymentGateway().keyId}
