@@ -17,7 +17,7 @@ import {
 import { parseRupeesToPaise } from "@/lib/money";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { parseDayHours, type DayHours, type Weekday } from "@/server/domain/shop/opening-hours";
-import { trialEndsAt } from "@/server/domain/shop/rules";
+import { trialEndsAt } from "@/server/domain/subscription/stages";
 import { normalizeMapsUrl } from "@/server/domain/shop/maps";
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };

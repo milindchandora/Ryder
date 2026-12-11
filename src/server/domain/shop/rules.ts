@@ -65,12 +65,6 @@ export const STATUS_LABEL: Record<BusinessStatus, string> = {
 };
 
 /** D-19: the free trial starts when admin approves the shop. */
-export const TRIAL_DAYS = 30;
-
-export function trialEndsAt(approvedAt: Date): Date {
-  return new Date(approvedAt.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-}
-
 /** Vehicle registration number, normalized: "gj 06 ab-1234" → "GJ06AB1234". Null if it doesn't look valid. */
 export function normalizeRegistration(input: string): string | null {
   const reg = input.toUpperCase().replace(/[\s.\-]/g, "");

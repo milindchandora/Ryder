@@ -19,7 +19,7 @@ import {
   vehicleTypes,
   vehicles,
 } from "../src/server/db/schema";
-import { trialEndsAt } from "../src/server/domain/shop/rules";
+import { trialEndsAt } from "../src/server/domain/subscription/stages";
 import { blocks } from "../src/server/db/schema";
 import { createBlock } from "../src/server/availability/occupancy";
 import { addIstDays, istDateHourToUtc, istDateOf, systemClock } from "../src/lib/time";

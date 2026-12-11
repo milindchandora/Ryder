@@ -87,7 +87,7 @@ describe("shop sign-up and approval (Phase 2 gate)", () => {
     expect(await approveShop(db, r.businessId, NOW)).toEqual({ ok: true });
     const [after] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
     expect(after.status).toBe("TRIAL");
-    expect(after.trialEndsAt?.toISOString()).toBe("2027-01-07T10:00:00.000Z");
+    expect(after.trialEndsAt?.toISOString()).toBe("2027-01-06T18:30:00.000Z"); // day 30 after approval, 00:00 IST
 
     // can't approve twice or reject an approved shop
     expect((await approveShop(db, r.businessId, NOW)).ok).toBe(false);

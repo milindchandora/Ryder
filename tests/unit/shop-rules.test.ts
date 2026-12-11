@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { minimumRentPaise, rentCoversFee, rentForHours } from "@/server/domain/pricing/rent";
 import { formatMinutes, parseDayHours, parseHhmm, summarizeHours } from "@/server/domain/shop/opening-hours";
-import { can, isShopEditable, normalizeRegistration, trialEndsAt } from "@/server/domain/shop/rules";
+import { can, isShopEditable, normalizeRegistration } from "@/server/domain/shop/rules";
 import { detectImageExt, isValidStorageKey } from "@/server/integrations/storage";
 
 const prices = { hourlyPricePaise: 60_00, dayPricePaise: 500_00 };
@@ -84,9 +84,6 @@ describe("permissions (§6)", () => {
     expect(isShopEditable("LOCKED")).toBe(false);
     expect(isShopEditable("SUSPENDED")).toBe(false);
     expect(isShopEditable("REJECTED")).toBe(false);
-  });
-  it("trial lasts 30 days from approval (D-19)", () => {
-    expect(trialEndsAt(new Date("2026-12-08T10:00:00Z")).toISOString()).toBe("2027-01-07T10:00:00.000Z");
   });
 });
 
