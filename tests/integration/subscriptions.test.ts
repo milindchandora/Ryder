@@ -28,7 +28,8 @@ import { processPayment, startCheckout } from "@/server/bookings/checkout";
 import { markPickup } from "@/server/bookings/shop-actions";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
 import { shopVehicleLimit } from "@/server/subscriptions/limits";
-import { processSubscriptionPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
+import { processSubscriptionPayment, startBoosterPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
+import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions/boosters";
 import type { BookingDeps } from "@/server/bookings/core";
 import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
 import { istDateHourToUtc as at } from "@/lib/time";
@@ -279,6 +280,13 @@ describe("paying", () => {
   });
 });
 
+/** Buys `n` extra vehicles until the month ends (D-50) and processes the payment. */
+async function boost(n: number) {
+  const o = await startBoosterPayment(deps, businessId, n);
+  if (!o.ok) throw new Error(o.error);
+  return { amountPaise: o.amountPaise, result: await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured")) };
+}
+
 describe("vehicle limits per plan (10 / 25 / 50)", () => {
   async function addVehicles(n: number, prefix: string) {
     const regs = Array.from({ length: n }, (_, i) => `GJ06${prefix}${String(i + 1).padStart(4, "0")}`).join("\n");
@@ -289,7 +297,7 @@ describe("vehicle limits per plan (10 / 25 / 50)", () => {
   const AFTER_TRIAL = "2027-01-08T06:00:00Z";
   const limitNow = () => shopVehicleLimit(db, businessId, t.clock());
 
-  it("Starter allows 10 active vehicles; upgrading to Growth allows 25 at once", async () => {
+  it("Starter allows 10 active vehicles; extra vehicles bought mid-month raise it at once", async () => {
     setNow(AFTER_TRIAL);
     await subscribe(starter);
     expect((await addVehicles(9, "LA")).ok).toBe(true); // 1 + 9 = 10
@@ -303,10 +311,11 @@ describe("vehicle limits per plan (10 / 25 / 50)", () => {
     expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).ok).toBe(false);
     expect((await setVehicleStatus(db, businessId, vehicleId, "MAINTENANCE", t.clock())).ok).toBe(true);
 
-    await subscribe(growth); // an upgrade: same day
+    await boost(5); // same day: 10 + 5
     expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).ok).toBe(true);
-    expect((await addVehicles(14, "LC")).ok).toBe(true); // 11 + 14 = 25
+    expect((await addVehicles(4, "LC")).ok).toBe(true); // 11 + 4 = 15
     expect((await addVehicles(1, "LD")).ok).toBe(false);
+    expect(await limitNow()).toBe(15);
   });
 
   it("adding several at once is all or nothing", async () => {
@@ -451,45 +460,100 @@ describe("Razorpay redirect-mode return (card/netbanking on phones)", () => {
   });
 });
 
-describe("upgrading and downgrading (D-49)", () => {
+describe("recharges and extra vehicles (D-50)", () => {
   const limitNow = () => shopVehicleLimit(db, businessId, t.clock());
-  const kinds = async () => (await db.select().from(subscriptionPayments).where(eq(subscriptionPayments.status, "PAID"))).map((p) => p.kind);
+  // Starter month 08 Jan … 07 Feb (ends 00:00 IST 08 Feb); 22 Jan 10:00 IST → 17 days left.
+  const MONTH_START = "2027-01-08T06:00:00Z";
+  const MID = "2027-01-22T04:30:00Z";
+  const MONTH_END = new Date("2027-02-07T18:30:00Z");
+  async function addVehicles(n: number, prefix: string) {
+    const regs = Array.from({ length: n }, (_, i) => `GJ06${prefix}${String(i + 1).padStart(4, "0")}`).join("\n");
+    return createVehicles(db, businessId, vehicleInput("x"), regs, t.clock());
+  }
 
-  it("an upgrade mid-month costs the difference for the days left, starts at once and keeps the end date", async () => {
-    setNow("2027-01-08T06:00:00Z"); // 11:30 IST, 08 Jan (grace) → Starter month 08 Jan … 07 Feb
+  it("extra vehicles cost the plan's rate for the days left; plan and end date stay; they end with the month", async () => {
+    setNow(MONTH_START);
     await subscribe(starter);
     const before = await shop();
-    expect(before.paidUntil!.toISOString()).toBe("2027-02-07T18:30:00.000Z");
-
-    setNow("2027-01-22T04:30:00Z"); // 10:00 IST, 22 Jan → 17 days left (22 Jan … 07 Feb)
-    const o = await startSubscriptionPayment(deps, businessId, growth);
-    if (!o.ok) throw new Error(o.error);
-    expect(o.amountPaise).toBe(284_00); // (1000 − 500) × 17/30 = 283.33 → ₹284
-    expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"))).toBe("PAID");
-
+    setNow(MID);
+    expect(await boost(5)).toEqual({ amountPaise: 142_00, result: "PAID" }); // 5 × ₹50 × 17/30 = 141.67 → ₹142
     const after = await shop();
-    expect(after.paidUntil!.toISOString()).toBe(before.paidUntil!.toISOString());
-    expect(after.planId).toBe(growth);
-    expect(await limitNow()).toBe(25);
-    expect(await kinds()).toEqual(["MONTH", "UPGRADE"]);
-
-    // The next top-up renews Growth for a full month after 07 Feb, at its full price.
-    const next = await startSubscriptionPayment(deps, businessId, growth);
-    expect(next).toMatchObject({ ok: true, amountPaise: 1000_00 });
+    expect(after.paidUntil).toEqual(before.paidUntil);
+    expect(after.planId).toBe(starter);
+    expect(await limitNow()).toBe(15);
+    setNow(MONTH_END);
+    expect(await limitNow()).toBe(10);
   });
 
-  it("a downgrade starts with the next month; the bigger limit stays until then", async () => {
-    setNow("2027-01-08T06:00:00Z");
-    await subscribe(growth); // Growth 08 Jan … 07 Feb
-    setNow("2027-01-22T04:30:00Z");
+  it("Growth and Pro extra vehicles are ₹40 each a month", async () => {
+    setNow(MONTH_START);
+    await subscribe(growth);
+    setNow(MID);
+    expect((await boost(5)).amountPaise).toBe(114_00); // 5 × ₹40 × 17/30 = 113.33 → ₹114
+  });
+
+  it("no extra vehicles during the free trial or in grace; at most the plan's size at once", async () => {
+    expect(await startBoosterPayment(deps, businessId, 1)).toMatchObject({ ok: false }); // trial
+    setNow(MONTH_START);
+    expect(await startBoosterPayment(deps, businessId, 1)).toMatchObject({ ok: false }); // grace, nothing paid
+    await subscribe(starter);
+    expect(await startBoosterPayment(deps, businessId, 11)).toMatchObject({ ok: false });
+    expect(await startBoosterPayment(deps, businessId, 10)).toMatchObject({ ok: true });
+  });
+
+  it("a bigger or smaller plan starts with the next month; only one month may wait in line", async () => {
+    setNow(MONTH_START);
+    await subscribe(growth);
+    setNow(MID);
     const o = await startSubscriptionPayment(deps, businessId, starter);
     expect(o).toMatchObject({ ok: true, amountPaise: 500_00 });
     if (!o.ok) return;
     await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"));
     expect(await limitNow()).toBe(25);
     expect((await shop()).paidUntil!.toISOString()).toBe("2027-03-09T18:30:00.000Z"); // 08 Feb + 30 days
+    const again = await startSubscriptionPayment(deps, businessId, growth);
+    expect(again).toMatchObject({ ok: false });
+    if (!again.ok) expect(again.error).toContain("already paid and starts 08 Feb");
 
-    setNow("2027-02-07T18:30:00Z"); // 00:00 IST 08 Feb: the Starter month begins
+    setNow(MONTH_END); // the Starter month begins
     expect(await limitNow()).toBe(10);
+    expect(await startSubscriptionPayment(deps, businessId, growth)).toMatchObject({ ok: true });
+  });
+
+  it("warns 2 days before extra vehicles end, then sets the newest extra ones to Inactive", async () => {
+    setNow(MONTH_START);
+    await subscribe(starter);
+    setNow(MID);
+    await boost(5);
+    expect((await addVehicles(14, "BX")).ok).toBe(true); // 1 + 14 = 15
+    expect(await warnBoostersEnding(deps)).toBe(0); // too early
+    expect(await enforceVehicleLimits(deps)).toBe(0); // fits
+
+    setNow("2027-02-06T04:30:00Z"); // 10:00 IST 06 Feb: under 2 days left
+    expect(await warnBoostersEnding(deps)).toBe(1);
+    expect(await warnBoostersEnding(deps)).toBe(0); // once
+    expect(await ownerTexts()).toContain("shopBoosterEnding");
+
+    setNow(new Date(MONTH_END.getTime() + MIN));
+    expect(await enforceVehicleLimits(deps)).toBe(5);
+    expect(await enforceVehicleLimits(deps)).toBe(0);
+    const rows = await db.select().from(vehicles).where(eq(vehicles.businessId, businessId));
+    const off = rows.filter((v) => v.status === "INACTIVE").map((v) => v.registrationNumber).sort();
+    expect(off).toEqual(["GJ06BX0010", "GJ06BX0011", "GJ06BX0012", "GJ06BX0013", "GJ06BX0014"]);
+    expect(rows.find((v) => v.id === vehicleId)!.status).toBe("ACTIVE");
+    expect(await ownerTexts()).toContain("shopVehiclesSwitchedOff");
+  });
+
+  it("no warning when a big enough month is already paid", async () => {
+    setNow(MONTH_START);
+    await subscribe(starter);
+    setNow(MID);
+    await boost(5);
+    expect((await addVehicles(14, "BY")).ok).toBe(true);
+    await subscribe(growth); // next month: 25
+    setNow("2027-02-06T04:30:00Z");
+    expect(await warnBoostersEnding(deps)).toBe(0);
+    setNow(new Date(MONTH_END.getTime() + MIN));
+    expect(await enforceVehicleLimits(deps)).toBe(0);
   });
 });

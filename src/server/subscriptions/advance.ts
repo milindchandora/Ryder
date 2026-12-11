@@ -66,7 +66,7 @@ export async function advanceSubscriptions(deps: BookingDeps): Promise<Subscript
 export const subscriptionLink = (appUrl: string, businessId: string) => `${appUrl}/business/${businessId}/subscription`;
 
 /** Records a reminder as sent; false if it already was. */
-async function claimReminder(tx: DbOrTx, businessId: string, coverageEnd: Date, day: number): Promise<boolean> {
+export async function claimReminder(tx: DbOrTx, businessId: string, coverageEnd: Date, day: number): Promise<boolean> {
   const rows = await tx
     .insert(subscriptionReminders)
     .values({ businessId, coverageEnd, graceDay: day })
@@ -75,7 +75,7 @@ async function claimReminder(tx: DbOrTx, businessId: string, coverageEnd: Date, 
   return rows.length > 0;
 }
 
-async function ownerPhone(db: DbOrTx, businessId: string): Promise<string | null> {
+export async function ownerPhone(db: DbOrTx, businessId: string): Promise<string | null> {
   const [o] = await db
     .select({ phone: users.phone })
     .from(businessMembers)

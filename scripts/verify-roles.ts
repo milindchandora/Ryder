@@ -61,15 +61,14 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     // Phase 6: owners see plans and can pay; staff and customers can't open the page.
     ["owner", `${b}/subscription`, "days left", null],
     ["owner", `${b}/subscription`, "Starter", null],
-    ["owner", `${b}/subscription`, "Top up 30 days", null], // the fuel-gauge page's main button
-    ["owner", `${b}/subscription`, "Other plans", null],
-    ["owner", `${b}/subscription`, "daysAfter", null], // the pay popup's dates reach the page
+    // Which buttons show depends on the shop's data (a month already in line hides them, D-50); this text always shows.
+    ["owner", `${b}/subscription`, "charges no commission on bookings", null],
     ["owner", `${b}/subscription`, null, 'disabled=""'], // every plan's Pay button must be usable
     ["owner", b, `${b}/subscription`, null], // owners have the Subscription link…
     ["staff", b, null, `${b}/subscription`], // …staff don't
-    ["staff", `${b}/subscription`, null, "Top up 30 days"],
-    ["customer", `${b}/subscription`, null, "Top up 30 days"],
-    ["admin", `${b}/subscription`, "Top up 30 days", null],
+    ["staff", `${b}/subscription`, null, "charges no commission on bookings"],
+    ["customer", `${b}/subscription`, null, "charges no commission on bookings"],
+    ["admin", `${b}/subscription`, "charges no commission on bookings", null],
     ["owner", "/business", "Owner", "Register your shop"],
     ["owner", "/admin", null, "Platform overview"],
     ["owner", `${b}/vehicles`, "Add vehicle", null],

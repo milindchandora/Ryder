@@ -92,6 +92,13 @@
       "when": 1797021577690,
       "tag": "0012_subscription_upgrades",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797024264583,
+      "tag": "0013_subscription_boosters",
+      "breakpoints": true
     }
   ]
 }

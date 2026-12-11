@@ -5,40 +5,23 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { BUTTON } from "@/components/styles";
 import { formatPaise } from "@/lib/money";
-import { completeSubscriptionAction, startSubscriptionAction } from "@/app/business/subscription-actions";
+import { startSubscriptionAction } from "@/app/business/subscription-actions";
 import { MiniGauge, type GaugeTone } from "./gauge";
-
-type Order = { orderId: string; amountPaise: number; keyId: string; planName: string; phone: string };
+import { openSubscriptionCheckout, type SubscriptionOrder as Order } from "./checkout";
 
 /** What the pay popup shows (computed on the server, already formatted in IST). */
 export type PaySummary = {
   current: { label: string; from: string | null; to: string | null; daysLeft: number; tone: GaugeTone };
 };
 
-/** What paying for this plan buys now (D-49): a 30-day month, or an upgrade for the paid days left. */
+/** What recharging this plan buys (D-50): a 30-day month after the current time. */
 export type PayQuote = {
-  kind: "MONTH" | "UPGRADE";
   amountPaise: number;
   from: string;
   to: string;
   daysAfter: number;
   days: number;
-  /** Upgrade only: the monthly price difference it charges for. */
-  diffPaise: number;
-  monthlyPaise: number;
 };
-
-/** "₹500 extra × 2 paid months = ₹1,000" or "₹500 extra a month × 17/30 days = ₹284 (rounded up)". */
-function upgradeSum(q: PayQuote): string {
-  const extra = `${formatPaise(q.diffPaise)} extra`;
-  if (q.days % 30 === 0) {
-    const months = q.days / 30;
-    return `${extra} × ${months} paid month${months === 1 ? "" : "s"} = ${formatPaise(q.amountPaise)}`;
-  }
-  const exact = (q.diffPaise * q.days) / 30;
-  const rounded = Math.round(exact) !== q.amountPaise ? " (rounded up)" : "";
-  return `${extra} a month × ${q.days}/30 days = ${formatPaise(q.amountPaise)}${rounded}`;
-}
 
 /** Pays one month of a plan through Razorpay Checkout (D-48). The checkout script declares `window.Razorpay`. */
 export function PayPlanButton(props: {
@@ -71,44 +54,23 @@ export function PayPlanButton(props: {
 
   function open(o: Order) {
     setError(null);
-    if (!window.Razorpay) return setError("Payment window is still loading. Try again in a moment.");
     setBusy(true);
-    const rzp = new window.Razorpay({
-      key: o.keyId,
-      order_id: o.orderId,
-      amount: o.amountPaise,
-      currency: "INR",
-      name: "RYDER",
+    const opened = openSubscriptionCheckout(o, {
+      businessId: props.businessId,
       description: `${o.planName} plan · 1 month`,
-      prefill: { contact: o.phone },
-      // Redirect mode: the bank/OTP page opens in this tab and Razorpay posts the result back to us. Phone browsers
-      // block or lose the pop-up window it uses otherwise, leaving card and netbanking payments stuck (UPI apps
-      // didn't need it). The callback verifies Razorpay's signature and returns the payer to the right page.
-      redirect: true,
-      callback_url: `${window.location.origin}/api/payments/razorpay/callback`,
-      config: {
-        display: {
-          hide: [{ method: "wallet" }, { method: "paylater" }, { method: "emi" }, { method: "cardless_emi" }],
-          preferences: { show_default_blocks: true },
-        },
-      },
-      handler: async (result: unknown) => {
-        const r = await completeSubscriptionAction(props.businessId, result);
-        setBusy(false);
-        if (!r.ok) return setError(r.error ?? "Something went wrong.");
+      onDone: () => {
         setOrder(null);
         router.refresh();
       },
-      modal: { ondismiss: () => setBusy(false) },
+      onError: setError,
+      onClose: () => setBusy(false),
     });
-    rzp.on("payment.failed", (r) => setError(r.error?.description ?? "Payment failed. You can try again."));
-    rzp.open();
+    if (!opened) setBusy(false);
   }
 
   const size = props.big ? "h-14 rounded-2xl text-base" : "min-h-11";
   const { current } = props.summary;
   const next = props.quote;
-  const upgrade = next.kind === "UPGRADE";
   const total = Math.max(next.daysAfter, 30);
   const close = () => {
     if (busy && order) return; // Razorpay is open
@@ -135,7 +97,7 @@ export function PayPlanButton(props: {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id={`pay-${props.planId}`} className="text-center text-xl font-bold">
-              {upgrade ? `Upgrade to ${props.planName}` : props.switching ? `Switch to ${props.planName}` : `Top up ${props.planName}`}
+              {props.switching ? `Switch to ${props.planName}` : `Top up ${props.planName}`}
             </h2>
 
             <div className="flex items-start justify-between gap-2">
@@ -182,20 +144,11 @@ export function PayPlanButton(props: {
                 <dt className="text-neutral-600">To pay</dt>
                 <dd className="text-right font-semibold">{formatPaise(order.amountPaise)}</dd>
               </div>
-              {upgrade && (
-                <div className="border-t border-neutral-200 pt-1 text-right text-xs text-neutral-600">
-                  {upgradeSum(next)}
-                  <br />
-                  for the paid time left, {next.from} – {next.to}
-                </div>
-              )}
             </dl>
             <p className="text-center text-xs text-neutral-600">
-              {upgrade
-                ? `You pay only the difference for the ${next.days} days left. The ${props.maxVehicles}-vehicle limit starts as soon as you pay; your end date stays ${next.to}, and from then on a month of ${props.planName} is ${formatPaise(next.monthlyPaise)}.`
-                : props.switching
-                  ? `Your current plan stays until it ends. ${props.planName} and its ${props.maxVehicles}-vehicle limit start on ${next.from}.`
-                  : `${next.days} more days, starting ${next.from}.`}
+              {props.switching
+                ? `Your current plan stays until it ends. ${props.planName} and its ${props.maxVehicles}-vehicle limit start on ${next.from}.`
+                : `${next.days} more days, starting ${next.from}.`}
             </p>
 
             <button type="button" onClick={() => open(order)} disabled={busy} className={`${BUTTON.primary} h-14 w-full rounded-2xl text-base`}>

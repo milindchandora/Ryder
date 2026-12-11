@@ -68,6 +68,16 @@ export const SMS = {
     text: (shop: string, lockDate: string, link: string) =>
       `RYDER: ${shop}'s free trial or paid month has ended. Subscribe before ${lockDate} to keep your vehicles listed: ${link}`,
   },
+  shopBoosterEnding: {
+    dltId: "",
+    text: (shop: string, extra: number, lastDay: string, link: string) =>
+      `RYDER: ${shop}'s extra vehicles end after ${lastDay}. Recharge a plan big enough for them, or ${extra} vehicle${extra === 1 ? "" : "s"} will be set to Inactive: ${link}`,
+  },
+  shopVehiclesSwitchedOff: {
+    dltId: "",
+    text: (shop: string, n: number, link: string) =>
+      `RYDER: ${n} of ${shop}'s newest vehicle${n === 1 ? " was" : "s were"} set to Inactive to fit your plan. Bookings already made still go ahead. Add extra vehicles or a bigger plan: ${link}`,
+  },
   shopLocked: {
     dltId: "",
     text: (shop: string, link: string) =>

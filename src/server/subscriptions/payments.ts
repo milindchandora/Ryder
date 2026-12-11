@@ -1,14 +1,16 @@
 /**
- * Owners pay for their plan a month at a time (D-48): a one-time Razorpay order with automatic capture.
+ * Owners recharge a month at a time (D-48): a one-time Razorpay order with automatic capture.
  * A MONTH extends `paid_until` (stages.nextPeriod) and makes the shop ACTIVE — which also restores a shop in
- * GRACE or LOCKED (§11: "Subscribing later restores everything"). An UPGRADE (D-49) pays the difference to a
- * bigger plan for the paid days left: the bigger limit starts at once and `paid_until` stays. Processing is
- * idempotent: the checkout callback and the webhook may both deliver the same payment.
+ * GRACE or LOCKED (§11: "Subscribing later restores everything"). Only one month may wait in line (D-50).
+ * A BOOSTER (D-50) adds extra vehicles from when it's paid until the current month ends; plan and dates stay.
+ * Processing is idempotent: the checkout callback and the webhook may both deliver the same payment.
  */
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte } from "drizzle-orm";
+import { formatIstDate } from "@/lib/time";
 import { businesses, plans, subscriptionPayments, type Business } from "@/server/db/schema";
-import { nextPeriod } from "@/server/domain/subscription/stages";
-import { quoteSubscription, type PlanTerms, type Quote } from "@/server/domain/subscription/quote";
+import { daysUntil, nextPeriod } from "@/server/domain/subscription/stages";
+import { monthWaitingError, quoteSubscription, type PlanTerms, type Quote } from "@/server/domain/subscription/quote";
+import { boosterRatePaise, quoteBooster, type BoosterQuote } from "@/server/domain/subscription/booster";
 import { planTooSmallError } from "@/server/domain/subscription/limits";
 import type { BookingDeps } from "@/server/bookings/core";
 import { countActiveVehicles } from "./limits";
@@ -24,8 +26,8 @@ export async function listActivePlans(db: BookingDeps["db"]) {
 
 type Db = BookingDeps["db"];
 
-/** Start of the paid time still to come or running now: the earliest paid month that ends after `now`. */
-async function paidFrom(db: Db, businessId: string, now: Date): Promise<Date | null> {
+/** Start of a paid month that hasn't begun yet, if any (D-50: only one may wait in line). */
+export async function monthWaiting(db: Db, businessId: string, now: Date): Promise<Date | null> {
   const [p] = await db
     .select({ start: subscriptionPayments.periodStart })
     .from(subscriptionPayments)
@@ -34,7 +36,7 @@ async function paidFrom(db: Db, businessId: string, now: Date): Promise<Date | n
         eq(subscriptionPayments.businessId, businessId),
         eq(subscriptionPayments.status, "PAID"),
         eq(subscriptionPayments.kind, "MONTH"),
-        gt(subscriptionPayments.periodEnd, now),
+        gt(subscriptionPayments.periodStart, now),
       ),
     )
     .orderBy(asc(subscriptionPayments.periodStart))
@@ -42,17 +44,51 @@ async function paidFrom(db: Db, businessId: string, now: Date): Promise<Date | n
   return p?.start ?? null;
 }
 
-/** What paying for `target` would buy now (a month, or an upgrade for the days left). */
-export async function quoteForShop(
+/** What recharging `target` would buy now: a 30-day month after the covered time. */
+export function quoteForShop(shop: Pick<Business, "trialEndsAt" | "paidUntil">, target: PlanTerms, now: Date): Quote {
+  return quoteSubscription({ now, state: shop, target });
+}
+
+/** D-50: what a booster costs for this shop now, or null when it can't buy one (no paid month running). */
+export type BoosterOffer = {
+  planId: string;
+  planName: string;
+  plan: PlanTerms;
+  /** End of the paid month running now: boosters stop here. */
+  monthEnd: Date;
+  ratePaise: number;
+  days: number;
+};
+
+export async function boosterOffer(
   db: Db,
-  shop: Pick<Business, "id" | "planId" | "trialEndsAt" | "paidUntil">,
-  target: PlanTerms,
+  shop: Pick<Business, "id" | "status" | "trialEndsAt">,
   now: Date,
-): Promise<Quote> {
-  const [current] = shop.planId
-    ? await db.select({ maxVehicles: plans.maxVehicles, pricePaise: plans.pricePaise }).from(plans).where(eq(plans.id, shop.planId)).limit(1)
-    : [];
-  return quoteSubscription({ now, state: shop, paidFrom: await paidFrom(db, shop.id, now), current: current ?? null, target });
+): Promise<BoosterOffer | null> {
+  // The free trial already has the largest limit (OQ-7); grace and locked shops recharge first.
+  if (shop.status !== "ACTIVE" || (shop.trialEndsAt && now < shop.trialEndsAt)) return null;
+  const [month] = await db
+    .select({ end: subscriptionPayments.periodEnd, planId: plans.id, name: plans.name, maxVehicles: plans.maxVehicles, pricePaise: plans.pricePaise })
+    .from(subscriptionPayments)
+    .innerJoin(plans, eq(plans.id, subscriptionPayments.planId))
+    .where(
+      and(
+        eq(subscriptionPayments.businessId, shop.id),
+        eq(subscriptionPayments.status, "PAID"),
+        eq(subscriptionPayments.kind, "MONTH"),
+        lte(subscriptionPayments.periodStart, now),
+        gt(subscriptionPayments.periodEnd, now),
+      ),
+    )
+    .orderBy(desc(plans.maxVehicles))
+    .limit(1);
+  if (!month?.end) return null;
+  const plan = { maxVehicles: month.maxVehicles, pricePaise: month.pricePaise };
+  return { planId: month.planId, planName: month.name, plan, monthEnd: month.end, ratePaise: boosterRatePaise(plan), days: Math.max(1, daysUntil(month.end, now)) };
+}
+
+export function quoteOffer(offer: BoosterOffer, vehicles: number, now: Date): BoosterQuote {
+  return quoteBooster({ now, plan: offer.plan, monthEnd: offer.monthEnd, vehicles });
 }
 
 export async function startSubscriptionPayment(
@@ -68,7 +104,11 @@ export async function startSubscriptionPayment(
   const tooSmall = planTooSmallError(await countActiveVehicles(deps.db, businessId), plan.maxVehicles);
   if (tooSmall) return { ok: false, error: tooSmall };
 
-  const quote = await quoteForShop(deps.db, shop, plan, deps.clock());
+  const now = deps.clock();
+  const waiting = await monthWaiting(deps.db, businessId, now);
+  const blocked = monthWaitingError(waiting, waiting ? formatIstDate(waiting) : "");
+  if (blocked) return { ok: false, error: blocked };
+  const quote = quoteForShop(shop, plan, now);
   const { orderId } = await deps.gateway.createOrder({
     amountPaise: quote.amountPaise,
     receipt: `sub_${businessId.slice(0, 8)}_${deps.clock().getTime()}`,
@@ -84,6 +124,43 @@ export async function startSubscriptionPayment(
     createdAt: deps.clock(),
   });
   return { ok: true, orderId, amountPaise: quote.amountPaise, keyId: deps.gateway.keyId, planName: plan.name };
+}
+
+/** D-50: an order for `vehicles` extra vehicles until the current month ends. */
+export async function startBoosterPayment(
+  deps: BookingDeps,
+  businessId: string,
+  vehicles: number,
+): Promise<{ ok: true; orderId: string; amountPaise: number; keyId: string; planName: string } | Fail> {
+  const [shop] = await deps.db.select().from(businesses).where(eq(businesses.id, businessId)).limit(1);
+  if (!shop) return { ok: false, error: "Shop not found." };
+  const now = deps.clock();
+  const offer = await boosterOffer(deps.db, shop, now);
+  if (!offer) return { ok: false, error: "Extra vehicles can be added while a paid month is running." };
+  // One booster at a time is at most the plan's own size: a typo can't charge for hundreds of vehicles.
+  if (!Number.isInteger(vehicles) || vehicles < 1 || vehicles > offer.plan.maxVehicles) {
+    return { ok: false, error: `Choose between 1 and ${offer.plan.maxVehicles} extra vehicles.` };
+  }
+  const quote = quoteOffer(offer, vehicles, now);
+  const { orderId } = await deps.gateway.createOrder({
+    amountPaise: quote.amountPaise,
+    receipt: `boost_${businessId.slice(0, 8)}_${now.getTime()}`,
+    notes: { kind: "subscription", payment: "BOOSTER", businessId, vehicles: String(vehicles) },
+    capture: "automatic",
+  });
+  await deps.db.insert(subscriptionPayments).values({
+    businessId,
+    planId: offer.planId,
+    kind: "BOOSTER",
+    extraVehicles: vehicles,
+    amountPaise: quote.amountPaise,
+    razorpayOrderId: orderId,
+    // The month it runs to is fixed when ordered; the start is set again when the money arrives.
+    periodStart: now,
+    periodEnd: quote.end,
+    createdAt: now,
+  });
+  return { ok: true, orderId, amountPaise: quote.amountPaise, keyId: deps.gateway.keyId, planName: `+${vehicles} vehicles` };
 }
 
 export type SubscriptionProcessed = "IGNORED" | "FAILED" | "PENDING" | "ALREADY_DONE" | "PAID";
@@ -122,9 +199,14 @@ export async function processSubscriptionPayment(deps: BookingDeps, razorpayPaym
         .set({ status: "PAID", razorpayPaymentId: gp.id, paidAt: now, periodStart: start, periodEnd: end })
         .where(eq(subscriptionPayments.id, p.id));
 
+    if (p.kind === "BOOSTER") {
+      // Extra vehicles from now until the month it was bought for ends; plan, dates and status stay.
+      const end = p.periodEnd!;
+      await markPaid(now < end ? now : end, end);
+      return "PAID" as const;
+    }
     if (p.kind === "UPGRADE") {
-      // The bigger plan covers all the paid time left, from now; the end date stays and later months renew at it.
-      // (If the paid time ran out before the money arrived, the period is empty and only the renewal plan changes.)
+      // Only orders made before D-50 replaced upgrades (D-49) can still arrive here.
       const end = shop.paidUntil && shop.paidUntil > now ? shop.paidUntil : now;
       await markPaid(now, end);
       await tx.update(businesses).set({ planId: p.planId }).where(eq(businesses.id, shop.id));
@@ -148,6 +230,8 @@ export async function listSubscriptionPayments(db: BookingDeps["db"], businessId
   return db
     .select({
       id: subscriptionPayments.id,
+      kind: subscriptionPayments.kind,
+      extraVehicles: subscriptionPayments.extraVehicles,
       planName: plans.name,
       amountPaise: subscriptionPayments.amountPaise,
       paidAt: subscriptionPayments.paidAt,

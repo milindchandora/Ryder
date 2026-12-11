@@ -9,6 +9,7 @@ import { bookings, payments, smsOutbox } from "@/server/db/schema";
 import { SMS } from "@/server/integrations/sms/templates";
 import type { SmsSender } from "@/server/integrations/sms";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
+import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions/boosters";
 import { captureAndConfirm } from "./checkout";
 import { loadBookingContext, queueSms, shopBookingLink, transition, type BookingDeps } from "./core";
 
@@ -31,6 +32,8 @@ export async function sweep(deps: BookingDeps, sms: SmsSender): Promise<SweepRep
     pickupReminders: await sendPickupReminders(deps),
     notBackAlerts: await sendNotBackAlerts(deps),
     ...(await advanceSubscriptions(deps)),
+    boosterWarnings: await warnBoostersEnding(deps),
+    vehiclesSwitchedOff: await enforceVehicleLimits(deps),
   };
   report.smsSent = await deliverSms(deps, sms);
   return report;

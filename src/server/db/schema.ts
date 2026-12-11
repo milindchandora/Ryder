@@ -546,8 +546,11 @@ export const smsOutbox = pgTable(
 // ─── Subscriptions (Phase 6) ──────────────────────────────────────────────────
 
 export const subscriptionPaymentStatus = pgEnum("subscription_payment_status", ["CREATED", "PAID", "FAILED"]);
-/** MONTH: a 30-day month (D-48). UPGRADE: the price difference to a bigger plan for the paid days left (D-49). */
-export const subscriptionPaymentKind = pgEnum("subscription_payment_kind", ["MONTH", "UPGRADE"]);
+/**
+ * MONTH: a 30-day month (D-48). BOOSTER: extra vehicles until the current month ends (D-50).
+ * UPGRADE: the old mid-month upgrade (D-49, replaced by D-50); kept so earlier payments still read.
+ */
+export const subscriptionPaymentKind = pgEnum("subscription_payment_kind", ["MONTH", "UPGRADE", "BOOSTER"]);
 
 /** D-48: one prepaid month of a plan, paid through a one-time Razorpay order. */
 export const subscriptionPayments = pgTable(
@@ -561,6 +564,8 @@ export const subscriptionPayments = pgTable(
       .notNull()
       .references(() => plans.id),
     kind: subscriptionPaymentKind("kind").notNull().default("MONTH"),
+    /** BOOSTER only: how many extra vehicles it adds. */
+    extraVehicles: integer("extra_vehicles"),
     amountPaise: integer("amount_paise").notNull(),
     razorpayOrderId: text("razorpay_order_id").notNull().unique(),
     razorpayPaymentId: text("razorpay_payment_id"),
@@ -574,6 +579,7 @@ export const subscriptionPayments = pgTable(
   (t) => [
     index("subscription_payments_business_idx").on(t.businessId, t.createdAt),
     check("subscription_payments_amount_positive", sql`${t.amountPaise} > 0`),
+    check("subscription_payments_extra_positive", sql`${t.extraVehicles} IS NULL OR ${t.extraVehicles} > 0`),
   ],
 );
 

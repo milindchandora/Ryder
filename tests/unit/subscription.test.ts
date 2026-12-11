@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { activeVehicleLimit, planTooSmallError, vehicleLimitError } from "@/server/domain/subscription/limits";
-import { quoteSubscription } from "@/server/domain/subscription/quote";
+import { monthWaitingError, quoteSubscription } from "@/server/domain/subscription/quote";
+import { boosterRatePaise, quoteBooster } from "@/server/domain/subscription/booster";
 import {
   coveredUntil,
   daysUntil,
@@ -104,6 +105,8 @@ describe("plan vehicle limits (§11)", () => {
   it("uses the plan covering today; the trial gets the largest (OQ-7); grace keeps the last plan (D-49)", () => {
     const base = { coveringMax: null, inTrial: false, lastPlanMax: null, largestPlanMax: 50 };
     expect(activeVehicleLimit({ ...base, coveringMax: 25, lastPlanMax: 10 })).toBe(25); // upgraded, or downgrade not started yet
+    expect(activeVehicleLimit({ ...base, coveringMax: 10, boosterVehicles: 5 })).toBe(15); // Starter + a 5-vehicle booster
+    expect(activeVehicleLimit({ ...base, inTrial: true, boosterVehicles: 5 })).toBe(50); // boosters only add to a paid plan
     expect(activeVehicleLimit({ ...base, inTrial: true, lastPlanMax: 10 })).toBe(50); // a month paid ahead doesn't shrink the trial
     expect(activeVehicleLimit({ ...base, lastPlanMax: 10 })).toBe(10); // grace / locked
     expect(activeVehicleLimit({ ...base })).toBe(50);
@@ -123,44 +126,55 @@ describe("plan vehicle limits (§11)", () => {
   });
 });
 
-describe("upgrade or month (D-49)", () => {
+describe("every plan is a month, like a recharge (D-50)", () => {
   const starter = { maxVehicles: 10, pricePaise: 500_00 };
   const growth = { maxVehicles: 25, pricePaise: 1000_00 };
   // Starter paid 06 Jan → 05 Feb (ends 00:00 IST 06 Feb); trial already over.
   const state = { trialEndsAt: d("2027-01-06T18:30:00Z"), paidUntil: d("2027-02-05T18:30:00Z") };
-  const paidFrom = d("2027-01-06T18:30:00Z");
 
-  it("upgrading mid-month pays the difference for the days left, rounded up; the end date stays", () => {
-    const now = d("2027-01-20T04:30:00Z"); // 10:00 IST, 20 Jan → 17 days left (20 Jan … 05 Feb)
-    const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "UPGRADE", days: 17, start: now, end: state.paidUntil, diffPaise: 500_00 });
-    expect(q.amountPaise).toBe(284_00); // 500 × 17/30 = 283.33 → ₹284
-  });
-
-  it("on the last paid day the upgrade costs one day's difference", () => {
-    const q = quoteSubscription({ now: d("2027-02-05T10:00:00Z"), state, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "UPGRADE", days: 1, amountPaise: 17_00 }); // 16.67 → ₹17
-  });
-
-  it("during the trial a bigger plan is just a month (the trial already has the largest limit)", () => {
-    const now = d("2026-12-20T06:00:00Z");
-    const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "MONTH", start: state.paidUntil, amountPaise: 1000_00 });
-  });
-
-  it("an upgrade covers every month paid ahead, so the limit never drops back", () => {
-    const twoMonths = { trialEndsAt: state.trialEndsAt, paidUntil: d("2027-03-07T18:30:00Z") }; // through 07 Mar
-    const q = quoteSubscription({ now: d("2027-01-07T04:30:00Z"), state: twoMonths, paidFrom, current: starter, target: growth });
-    expect(q).toMatchObject({ kind: "UPGRADE", days: 60, amountPaise: 1000_00, diffPaise: 500_00 }); // ₹500 × 2 months
-  });
-
-  it("the same plan, a smaller plan, or no paid time left is a month after the covered time", () => {
+  it("a bigger, same or smaller plan starts when the current time ends, at its full price", () => {
     const now = d("2027-01-20T04:30:00Z");
-    expect(quoteSubscription({ now, state, paidFrom, current: starter, target: starter })).toMatchObject({ kind: "MONTH", start: state.paidUntil, amountPaise: 500_00 });
-    expect(quoteSubscription({ now, state, paidFrom, current: growth, target: starter })).toMatchObject({ kind: "MONTH", start: state.paidUntil });
+    expect(quoteSubscription({ now, state, target: growth })).toEqual({ kind: "MONTH", amountPaise: 1000_00, start: state.paidUntil, end: d("2027-03-07T18:30:00Z") });
+    expect(quoteSubscription({ now, state, target: starter })).toMatchObject({ start: state.paidUntil, amountPaise: 500_00 });
+  });
+
+  it("with no time left it starts now; in the trial it starts when the trial ends", () => {
+    const now = d("2027-01-20T04:30:00Z");
     const grace = { trialEndsAt: state.trialEndsAt, paidUntil: d("2027-01-10T18:30:00Z") };
-    expect(quoteSubscription({ now, state: grace, paidFrom: null, current: starter, target: growth })).toMatchObject({ kind: "MONTH", start: now, amountPaise: 1000_00 });
-    // Trial with nothing paid: a month after the trial.
-    expect(quoteSubscription({ now: d("2026-12-20T06:00:00Z"), state: { trialEndsAt: state.trialEndsAt, paidUntil: null }, paidFrom: null, current: null, target: growth })).toMatchObject({ kind: "MONTH", start: state.trialEndsAt });
+    expect(quoteSubscription({ now, state: grace, target: growth })).toMatchObject({ start: now });
+    const trial = { trialEndsAt: state.trialEndsAt, paidUntil: null };
+    expect(quoteSubscription({ now: d("2026-12-20T06:00:00Z"), state: trial, target: growth })).toMatchObject({ start: state.trialEndsAt });
+  });
+
+  it("only one month may wait in line", () => {
+    expect(monthWaitingError(null, "")).toBeNull();
+    expect(monthWaitingError(d("2027-02-05T18:30:00Z"), "06 Feb 2027")).toMatch(/already paid and starts 06 Feb 2027/);
+  });
+});
+
+describe("vehicle booster (D-50)", () => {
+  const starter = { maxVehicles: 10, pricePaise: 500_00 };
+  const growth = { maxVehicles: 25, pricePaise: 1000_00 };
+  const pro = { maxVehicles: 50, pricePaise: 2000_00 };
+  const monthEnd = d("2027-02-05T18:30:00Z"); // 00:00 IST 06 Feb
+  const now = d("2027-01-20T04:30:00Z"); // 10:00 IST 20 Jan → 17 days left
+
+  it("the rate per vehicle comes from the plan: ₹50 Starter, ₹40 Growth and Pro", () => {
+    expect(boosterRatePaise(starter)).toBe(50_00);
+    expect(boosterRatePaise(growth)).toBe(40_00);
+    expect(boosterRatePaise(pro)).toBe(40_00);
+  });
+
+  it("charges only the days left, rounded up to a rupee; ends with the month", () => {
+    expect(quoteBooster({ now, plan: starter, monthEnd, vehicles: 5 })).toMatchObject({ days: 17, amountPaise: 142_00, end: monthEnd }); // 141.67
+    expect(quoteBooster({ now, plan: growth, monthEnd, vehicles: 5 })).toMatchObject({ amountPaise: 114_00 }); // 113.33
+    expect(quoteBooster({ now, plan: pro, monthEnd, vehicles: 1 })).toMatchObject({ amountPaise: 23_00 }); // 22.67
+  });
+
+  it("a whole month costs the full rate; the last day costs a day; at least one vehicle", () => {
+    const start = d("2027-01-06T18:30:00Z");
+    expect(quoteBooster({ now: start, plan: starter, monthEnd, vehicles: 2 })).toMatchObject({ days: 30, amountPaise: 100_00 });
+    expect(quoteBooster({ now: d("2027-02-05T10:00:00Z"), plan: starter, monthEnd, vehicles: 1 })).toMatchObject({ days: 1, amountPaise: 2_00 }); // 1.67
+    expect(() => quoteBooster({ now, plan: starter, monthEnd, vehicles: 0 })).toThrow();
   });
 });

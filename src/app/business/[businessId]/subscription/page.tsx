@@ -7,8 +7,16 @@ import { formatIstDate, systemClock } from "@/lib/time";
 import { coveredUntil, daysUntil, GRACE_DAYS, lockAt, PERIOD_DAYS } from "@/server/domain/subscription/stages";
 import { actionAllowedInState } from "@/server/domain/shop/rules";
 import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/limits";
-import { listActivePlans, listSubscriptionPayments, quoteForShop } from "@/server/subscriptions/payments";
+import {
+  boosterOffer,
+  listActivePlans,
+  listSubscriptionPayments,
+  monthWaiting,
+  quoteForShop,
+  quoteOffer,
+} from "@/server/subscriptions/payments";
 import { PayPlanButton, type PayQuote, type PaySummary } from "./pay-plan-button";
+import { BoosterCard, type BoosterProps } from "./booster-card";
 import { Gauge } from "./gauge";
 
 type Props = {
@@ -29,11 +37,13 @@ async function Subscription({ params, searchParams }: Props) {
   const returned = (await searchParams).payment;
   const { business } = await requireShopAccess(businessId, "subscription.manage");
   const now = systemClock();
-  const [plans, history, active, limit] = await Promise.all([
+  const [plans, history, active, limit, waiting, offer] = await Promise.all([
     listActivePlans(db),
     listSubscriptionPayments(db, businessId),
     countActiveVehicles(db, businessId),
     shopVehicleLimit(db, businessId, now),
+    monthWaiting(db, businessId, now),
+    boosterOffer(db, business, now),
   ]);
   const current = plans.find((p) => p.id === business.planId) ?? null;
   const end = coveredUntil(business);
@@ -52,21 +62,37 @@ async function Subscription({ params, searchParams }: Props) {
       tone: gauge.tone,
     },
   };
-  // D-49: each plan's price now — a month, or the difference for the days left when it's an upgrade.
+  // D-50: every plan is a recharge for the next 30 days after the current time.
   const quotes = new Map<string, PayQuote>();
   for (const p of plans) {
-    const q = await quoteForShop(db, business, p, now);
+    const q = quoteForShop(business, p, now);
     quotes.set(p.id, {
-      kind: q.kind,
       amountPaise: q.amountPaise,
       from: formatIstDate(q.start),
       to: lastDay(q.end),
       daysAfter: Math.max(0, daysUntil(q.end, now)),
-      days: q.kind === "UPGRADE" ? q.days : PERIOD_DAYS,
-      diffPaise: q.kind === "UPGRADE" ? q.diffPaise : 0,
-      monthlyPaise: p.pricePaise,
+      days: PERIOD_DAYS,
     });
   }
+  // D-50: extra vehicles until this month ends, priced for 1 up to the plan's own size.
+  const booster: BoosterProps | null = offer
+    ? {
+        businessId,
+        planName: offer.planName,
+        ratePaise: offer.ratePaise,
+        days: offer.days,
+        periodDays: PERIOD_DAYS,
+        until: lastDay(offer.monthEnd),
+        afterFrom: formatIstDate(offer.monthEnd),
+        limitAfter: await shopVehicleLimit(db, businessId, offer.monthEnd),
+        limitNow: limit,
+        extraNow: history
+          .filter((h) => h.kind === "BOOSTER" && h.periodStart! <= now && now < h.periodEnd!)
+          .reduce((n, h) => n + (h.extraVehicles ?? 0), 0),
+        active,
+        amountsPaise: Array.from({ length: offer.plan.maxVehicles }, (_, i) => quoteOffer(offer, i + 1, now).amountPaise),
+      }
+    : null;
   const mainQuote = main ? quotes.get(main.id)! : null;
 
   return (
@@ -92,14 +118,18 @@ async function Subscription({ params, searchParams }: Props) {
             Pay before {formatIstDate(lock)} to keep your vehicles listed.
           </p>
         )}
-        {canPay && main ? (
+        {canPay && waiting ? (
+          <p className="rounded-xl bg-neutral-100 px-4 py-3 text-center text-sm text-neutral-700">
+            Your next month is paid and starts {formatIstDate(waiting)}. You can recharge again once it begins.
+          </p>
+        ) : canPay && main ? (
           <div className="space-y-2">
             <PayPlanButton
               businessId={businessId}
               planId={main.id}
               planName={main.name}
               maxVehicles={main.maxVehicles}
-              label={mainQuote!.kind === "UPGRADE" ? "Upgrade now" : `Top up ${PERIOD_DAYS} days`}
+              label={`Top up ${PERIOD_DAYS} days`}
               switching={!!business.planId && main.id !== business.planId}
               summary={summary}
               quote={mainQuote!}
@@ -107,7 +137,7 @@ async function Subscription({ params, searchParams }: Props) {
             />
             <p className="text-center text-xs text-neutral-500">
               {main.name} plan, up to {main.maxVehicles} vehicles · covers {mainQuote!.from} to {mainQuote!.to}
-              {mainQuote!.kind === "MONTH" && end && end > now ? ", after your current time, so nothing is lost" : ""}. Nothing is
+              {end && end > now ? ", after your current time, so nothing is lost" : ""}. Nothing is
               charged automatically.
             </p>
           </div>
@@ -116,7 +146,9 @@ async function Subscription({ params, searchParams }: Props) {
         ) : null}
       </section>
 
-      {canPay && others.length > 0 && (
+      {booster && <BoosterCard {...booster} />}
+
+      {canPay && !waiting && others.length > 0 && (
         <section className="mx-auto max-w-md space-y-3">
           <h3 className="text-sm font-semibold text-neutral-600">Other plans</h3>
           <ul className="space-y-3">
@@ -141,7 +173,7 @@ async function Subscription({ params, searchParams }: Props) {
                       planId={p.id}
                       planName={p.name}
                       maxVehicles={p.maxVehicles}
-                      label={quotes.get(p.id)!.kind === "UPGRADE" ? "Upgrade now" : "Pay"}
+                      label="Pay"
                       switching={p.id !== business.planId}
                       summary={summary}
                       quote={quotes.get(p.id)!}
@@ -166,7 +198,7 @@ async function Subscription({ params, searchParams }: Props) {
               {history.map((h) => (
                 <li key={h.id} className="flex flex-wrap justify-between gap-2 py-2">
                   <span>
-                    {h.planName} · {formatPaise(h.amountPaise)}
+                    {h.kind === "BOOSTER" ? `+${h.extraVehicles} extra vehicles` : h.planName} · {formatPaise(h.amountPaise)}
                   </span>
                   <span className="text-neutral-600">
                     {formatIstDate(h.periodStart!)} – {formatIstDate(new Date(h.periodEnd!.getTime() - 1))} · paid{" "}

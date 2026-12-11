@@ -3,19 +3,22 @@
  */
 
 /**
- * The shop's ACTIVE vehicle limit now (D-49):
- * - paid time running now → the biggest plan among the payments covering today (an upgrade beats its month);
+ * The shop's ACTIVE vehicle limit now (D-50):
+ * - paid time running now → the biggest plan among the payments covering today, plus the extra vehicles of
+ *   any booster covering today;
  * - free trial (even with a month paid ahead) → the largest plan's. TODO(OQ-7): trial limit not decided;
  * - grace or locked (nothing covers today) → the plan last paid for, else the largest plan's;
  * - null when no plans exist: no limit.
  */
 export function activeVehicleLimit(input: {
   coveringMax: number | null;
+  /** Extra vehicles from boosters covering today (D-50). */
+  boosterVehicles?: number;
   inTrial: boolean;
   lastPlanMax: number | null;
   largestPlanMax: number | null;
 }): number | null {
-  if (input.coveringMax !== null) return input.coveringMax;
+  if (input.coveringMax !== null) return input.coveringMax + (input.boosterVehicles ?? 0);
   if (input.inTrial) return input.largestPlanMax;
   return input.lastPlanMax ?? input.largestPlanMax;
 }
@@ -26,7 +29,7 @@ export function vehicleLimitError(activeNow: number, adding: number, limit: numb
   return (
     `Your plan allows ${limit} active vehicles and you have ${activeNow}` +
     (left > 0 ? `, so you can add ${left} more.` : ".") +
-    " Set a vehicle to Inactive, or choose a bigger plan in Subscription."
+    " Set a vehicle to Inactive, or add extra vehicles in Subscription."
   );
 }
 

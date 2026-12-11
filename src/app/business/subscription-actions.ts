@@ -6,7 +6,7 @@ import { subscriptionPayments } from "@/server/db/schema";
 import { and, eq } from "drizzle-orm";
 import { authorizeShop } from "@/server/auth/dal";
 import { bookingDeps } from "@/server/bookings";
-import { processSubscriptionPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
+import { processSubscriptionPayment, startBoosterPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
 import { getKeySecret, verifyCheckoutSignature } from "@/server/integrations/razorpay";
 
 type Started = { ok: true; orderId: string; amountPaise: number; keyId: string; planName: string; phone: string } | { ok: false; error: string };
@@ -17,6 +17,17 @@ export async function startSubscriptionAction(businessId: string, planId: string
   if (!auth.ok) return { ok: false, error: auth.error };
   if (!z.uuid().safeParse(planId).success) return { ok: false, error: "Choose a plan." };
   const r = await startSubscriptionPayment(bookingDeps(), businessId, planId);
+  if (!r.ok) return r;
+  return { ...r, phone: auth.user.phone };
+}
+
+/** "Add extra vehicles" (D-50): an order for extra vehicles until the current month ends. Owner or admin only. */
+export async function startBoosterAction(businessId: string, vehicles: number): Promise<Started> {
+  const auth = await authorizeShop(businessId, "subscription.manage");
+  if (!auth.ok) return { ok: false, error: auth.error };
+  const n = z.number().int().min(1).max(1000).safeParse(vehicles);
+  if (!n.success) return { ok: false, error: "Choose how many extra vehicles." };
+  const r = await startBoosterPayment(bookingDeps(), businessId, n.data);
   if (!r.ok) return r;
   return { ...r, phone: auth.user.phone };
 }
