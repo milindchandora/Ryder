@@ -8,7 +8,7 @@ import { coveredUntil, daysUntil, GRACE_DAYS, lockAt, nextPeriod, PERIOD_DAYS } 
 import { actionAllowedInState } from "@/server/domain/shop/rules";
 import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/limits";
 import { listActivePlans, listSubscriptionPayments } from "@/server/subscriptions/payments";
-import { PayPlanButton } from "./pay-plan-button";
+import { PayPlanButton, type PaySummary } from "./pay-plan-button";
 import { Gauge } from "./gauge";
 
 type Props = {
@@ -46,6 +46,10 @@ async function Subscription({ params, searchParams }: Props) {
   const main = (current && fits.includes(current) ? current : fits[0]) ?? null;
   const others = plans.filter((p) => p !== main);
   const gauge = gaugeFor(business.status, end, lock, now);
+  const summary: PaySummary = {
+    current: { ...currentCoverage(business, history, now, current?.name ?? null), daysLeft: end ? Math.max(0, daysUntil(end, now)) : 0, tone: gauge.tone },
+    next: { from: formatIstDate(period.start), to: lastDay(period.end), daysAfter: Math.max(0, daysUntil(period.end, now)) },
+  };
 
   return (
     <div className="space-y-6">
@@ -75,8 +79,12 @@ async function Subscription({ params, searchParams }: Props) {
             <PayPlanButton
               businessId={businessId}
               planId={main.id}
+              planName={main.name}
+              maxVehicles={main.maxVehicles}
               pricePaise={main.pricePaise}
               label={`Top up ${PERIOD_DAYS} days`}
+              switching={!!business.planId && main.id !== business.planId}
+              summary={summary}
               big
             />
             <p className="text-center text-xs text-neutral-500">
@@ -109,7 +117,16 @@ async function Subscription({ params, searchParams }: Props) {
                   <span className="text-sm text-neutral-500">Too small for {active} vehicles</span>
                 ) : (
                   <div className="w-full sm:w-44">
-                    <PayPlanButton businessId={businessId} planId={p.id} pricePaise={p.pricePaise} label="Pay" />
+                    <PayPlanButton
+                      businessId={businessId}
+                      planId={p.id}
+                      planName={p.name}
+                      maxVehicles={p.maxVehicles}
+                      pricePaise={p.pricePaise}
+                      label="Pay"
+                      switching={p.id !== business.planId}
+                      summary={summary}
+                    />
                   </div>
                 )}
               </li>
@@ -144,6 +161,39 @@ async function Subscription({ params, searchParams }: Props) {
       )}
     </div>
   );
+}
+
+type PaidRow = { planName: string; periodStart: Date | null; periodEnd: Date | null };
+
+/**
+ * "Now" in the pay popup: what covers today, from its start to the end of all covered time (a month already
+ * paid ahead is included, so the popup's "upcoming" month follows straight on).
+ */
+function currentCoverage(
+  b: { approvedAt: Date | null; trialEndsAt: Date | null; paidUntil: Date | null },
+  paid: PaidRow[],
+  now: Date,
+  planName: string | null,
+): { label: string; from: string | null; to: string | null } {
+  const end = coveredUntil(b);
+  const last = (d: Date) => formatIstDate(new Date(d.getTime() - 1));
+  const covering = paid.find((p) => p.periodStart && p.periodEnd && p.periodStart <= now && now < p.periodEnd);
+  const inTrial = !!b.trialEndsAt && now < b.trialEndsAt;
+  if (covering) return { label: covering.planName, from: formatIstDate(covering.periodStart!), to: end ? last(end) : null };
+  if (inTrial) {
+    return {
+      label: b.paidUntil && planName ? `Free trial + ${planName}` : "Free trial",
+      from: b.approvedAt ? formatIstDate(b.approvedAt) : null,
+      to: end ? last(end) : null,
+    };
+  }
+  // Grace or locked: the time that ran out.
+  const ended = paid.find((p) => p.periodEnd && end && p.periodEnd.getTime() === end.getTime());
+  return {
+    label: `${ended?.planName ?? "Free trial"} (ended)`,
+    from: ended?.periodStart ? formatIstDate(ended.periodStart) : b.approvedAt ? formatIstDate(b.approvedAt) : null,
+    to: end ? last(end) : null,
+  };
 }
 
 /** Days left on the gauge: covered time (out of a month), then grace (out of 10 days) before the lock. */

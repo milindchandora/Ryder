@@ -48,3 +48,28 @@ export function Gauge({ left, total, tone, label }: { left: number; total: numbe
     </div>
   );
 }
+
+const MINI_ARC = Math.PI * 53;
+
+/** The small gauge in the pay popup: days now vs. days after paying (owner's choice B, 2026-12-12). */
+export function MiniGauge({ left, total, tone }: { left: number; total: number; tone: GaugeTone }) {
+  const filled = Math.max(0, Math.min(1, total > 0 ? left / total : 0)) * MINI_ARC;
+  return (
+    <div className="relative w-[130px]">
+      <svg viewBox="0 0 130 74" className="w-full" aria-hidden="true">
+        <path d="M 12 66 A 53 53 0 0 1 118 66" fill="none" strokeWidth="12" strokeLinecap="round" className="stroke-neutral-200" />
+        {filled > 0 && (
+          <path
+            d="M 12 66 A 53 53 0 0 1 118 66"
+            fill="none"
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={`${filled} ${MINI_ARC + 20}`}
+            className={STROKE[tone]}
+          />
+        )}
+      </svg>
+      <span className="absolute inset-x-0 bottom-0 text-center text-2xl font-extrabold leading-none">{left}</span>
+    </div>
+  );
+}

@@ -63,6 +63,7 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["owner", `${b}/subscription`, "Starter", null],
     ["owner", `${b}/subscription`, "Top up 30 days", null], // the fuel-gauge page's main button
     ["owner", `${b}/subscription`, "Other plans", null],
+    ["owner", `${b}/subscription`, "daysAfter", null], // the pay popup's dates reach the page
     ["owner", `${b}/subscription`, null, 'disabled=""'], // every plan's Pay button must be usable
     ["owner", b, `${b}/subscription`, null], // owners have the Subscription link…
     ["staff", b, null, `${b}/subscription`], // …staff don't
