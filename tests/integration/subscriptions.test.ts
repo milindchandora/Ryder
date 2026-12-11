@@ -27,6 +27,7 @@ import { searchAvailableVehicles } from "@/server/availability/search";
 import { processPayment, startCheckout } from "@/server/bookings/checkout";
 import { markPickup } from "@/server/bookings/shop-actions";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
+import { shopVehicleLimit } from "@/server/subscriptions/limits";
 import { processSubscriptionPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
 import type { BookingDeps } from "@/server/bookings/core";
 import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
@@ -284,8 +285,12 @@ describe("vehicle limits per plan (10 / 25 / 50)", () => {
     return createVehicles(db, businessId, vehicleInput("x"), regs, t.clock());
   }
 
-  it("Starter allows 10 active vehicles; Growth 25", async () => {
-    setNow("2026-12-20T06:00:00Z");
+  // After the trial (grace day 1), so a paid month covers today.
+  const AFTER_TRIAL = "2027-01-08T06:00:00Z";
+  const limitNow = () => shopVehicleLimit(db, businessId, t.clock());
+
+  it("Starter allows 10 active vehicles; upgrading to Growth allows 25 at once", async () => {
+    setNow(AFTER_TRIAL);
     await subscribe(starter);
     expect((await addVehicles(9, "LA")).ok).toBe(true); // 1 + 9 = 10
     const over = await createVehicle(db, businessId, vehicleInput("GJ06LB0001"), t.clock());
@@ -293,24 +298,32 @@ describe("vehicle limits per plan (10 / 25 / 50)", () => {
     if (!over.ok) expect(over.error).toContain("allows 10 active vehicles");
 
     // Setting one inactive makes room; switching it back on when full is refused.
-    expect((await setVehicleStatus(db, businessId, vehicleId, "INACTIVE")).ok).toBe(true);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "INACTIVE", t.clock())).ok).toBe(true);
     expect((await createVehicle(db, businessId, vehicleInput("GJ06LB0001"), t.clock())).ok).toBe(true);
-    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE")).ok).toBe(false);
-    expect((await setVehicleStatus(db, businessId, vehicleId, "MAINTENANCE")).ok).toBe(true);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).ok).toBe(false);
+    expect((await setVehicleStatus(db, businessId, vehicleId, "MAINTENANCE", t.clock())).ok).toBe(true);
 
-    await subscribe(growth);
-    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE")).ok).toBe(true);
+    await subscribe(growth); // an upgrade: same day
+    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).ok).toBe(true);
     expect((await addVehicles(14, "LC")).ok).toBe(true); // 11 + 14 = 25
     expect((await addVehicles(1, "LD")).ok).toBe(false);
   });
 
   it("adding several at once is all or nothing", async () => {
-    setNow("2026-12-20T06:00:00Z");
+    setNow(AFTER_TRIAL);
     await subscribe(starter);
     const r = await addVehicles(10, "LE"); // 1 + 10 = 11 > 10
     expect(r).toMatchObject({ ok: false });
     if (!r.ok) expect(r.error).toContain("you can add 9 more");
     expect(await db.select().from(vehicles).where(eq(vehicles.businessId, businessId))).toHaveLength(1);
+  });
+
+  it("a month paid ahead during the trial doesn't shrink the trial's limit", async () => {
+    setNow("2026-12-20T06:00:00Z");
+    await subscribe(starter);
+    expect(await limitNow()).toBe(50);
+    setNow("2027-01-07T06:00:00Z"); // the paid Starter month has begun
+    expect(await limitNow()).toBe(10);
   });
 
   it("during the trial the limit is the largest plan's (TODO(OQ-7))", async () => {
@@ -435,5 +448,48 @@ describe("Razorpay redirect-mode return (card/netbanking on phones)", () => {
       `/bookings/${c.bookingId}`,
     );
     expect((await db.select().from(bookings).where(eq(bookings.id, c.bookingId)))[0].status).toBe("PENDING_ACCEPTANCE");
+  });
+});
+
+describe("upgrading and downgrading (D-49)", () => {
+  const limitNow = () => shopVehicleLimit(db, businessId, t.clock());
+  const kinds = async () => (await db.select().from(subscriptionPayments).where(eq(subscriptionPayments.status, "PAID"))).map((p) => p.kind);
+
+  it("an upgrade mid-month costs the difference for the days left, starts at once and keeps the end date", async () => {
+    setNow("2027-01-08T06:00:00Z"); // 11:30 IST, 08 Jan (grace) → Starter month 08 Jan … 07 Feb
+    await subscribe(starter);
+    const before = await shop();
+    expect(before.paidUntil!.toISOString()).toBe("2027-02-07T18:30:00.000Z");
+
+    setNow("2027-01-22T04:30:00Z"); // 10:00 IST, 22 Jan → 17 days left (22 Jan … 07 Feb)
+    const o = await startSubscriptionPayment(deps, businessId, growth);
+    if (!o.ok) throw new Error(o.error);
+    expect(o.amountPaise).toBe(284_00); // (1000 − 500) × 17/30 = 283.33 → ₹284
+    expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"))).toBe("PAID");
+
+    const after = await shop();
+    expect(after.paidUntil!.toISOString()).toBe(before.paidUntil!.toISOString());
+    expect(after.planId).toBe(growth);
+    expect(await limitNow()).toBe(25);
+    expect(await kinds()).toEqual(["MONTH", "UPGRADE"]);
+
+    // The next top-up renews Growth for a full month after 07 Feb, at its full price.
+    const next = await startSubscriptionPayment(deps, businessId, growth);
+    expect(next).toMatchObject({ ok: true, amountPaise: 1000_00 });
+  });
+
+  it("a downgrade starts with the next month; the bigger limit stays until then", async () => {
+    setNow("2027-01-08T06:00:00Z");
+    await subscribe(growth); // Growth 08 Jan … 07 Feb
+    setNow("2027-01-22T04:30:00Z");
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    expect(o).toMatchObject({ ok: true, amountPaise: 500_00 });
+    if (!o.ok) return;
+    await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"));
+    expect(await limitNow()).toBe(25);
+    expect((await shop()).paidUntil!.toISOString()).toBe("2027-03-09T18:30:00.000Z"); // 08 Feb + 30 days
+
+    setNow("2027-02-07T18:30:00Z"); // 00:00 IST 08 Feb: the Starter month begins
+    expect(await limitNow()).toBe(10);
   });
 });

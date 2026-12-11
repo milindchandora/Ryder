@@ -1,0 +1,2 @@
+CREATE TYPE "public"."subscription_payment_kind" AS ENUM('MONTH', 'UPGRADE');--> statement-breakpoint
+ALTER TABLE "subscription_payments" ADD COLUMN "kind" "subscription_payment_kind" DEFAULT 'MONTH' NOT NULL;

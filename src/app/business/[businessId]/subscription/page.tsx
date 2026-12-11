@@ -4,11 +4,11 @@ import { requireShopAccess } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { formatPaise } from "@/lib/money";
 import { formatIstDate, systemClock } from "@/lib/time";
-import { coveredUntil, daysUntil, GRACE_DAYS, lockAt, nextPeriod, PERIOD_DAYS } from "@/server/domain/subscription/stages";
+import { coveredUntil, daysUntil, GRACE_DAYS, lockAt, PERIOD_DAYS } from "@/server/domain/subscription/stages";
 import { actionAllowedInState } from "@/server/domain/shop/rules";
 import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/limits";
-import { listActivePlans, listSubscriptionPayments } from "@/server/subscriptions/payments";
-import { PayPlanButton, type PaySummary } from "./pay-plan-button";
+import { listActivePlans, listSubscriptionPayments, quoteForShop } from "@/server/subscriptions/payments";
+import { PayPlanButton, type PayQuote, type PaySummary } from "./pay-plan-button";
 import { Gauge } from "./gauge";
 
 type Props = {
@@ -33,13 +33,12 @@ async function Subscription({ params, searchParams }: Props) {
     listActivePlans(db),
     listSubscriptionPayments(db, businessId),
     countActiveVehicles(db, businessId),
-    shopVehicleLimit(db, businessId),
+    shopVehicleLimit(db, businessId, now),
   ]);
   const current = plans.find((p) => p.id === business.planId) ?? null;
   const end = coveredUntil(business);
   const lock = lockAt(business);
   const canPay = actionAllowedInState(business.status, "subscription.manage");
-  const period = nextPeriod(business, now);
   const lastDay = (d: Date) => formatIstDate(new Date(d.getTime() - 1)); // periods end at a midnight
   // The big button renews the current plan if it still fits, else the smallest plan that fits.
   const fits = plans.filter((p) => p.maxVehicles >= active);
@@ -47,9 +46,27 @@ async function Subscription({ params, searchParams }: Props) {
   const others = plans.filter((p) => p !== main);
   const gauge = gaugeFor(business.status, end, lock, now);
   const summary: PaySummary = {
-    current: { ...currentCoverage(business, history, now, current?.name ?? null), daysLeft: end ? Math.max(0, daysUntil(end, now)) : 0, tone: gauge.tone },
-    next: { from: formatIstDate(period.start), to: lastDay(period.end), daysAfter: Math.max(0, daysUntil(period.end, now)) },
+    current: {
+      ...currentCoverage(business, history, now, current?.name ?? null),
+      daysLeft: end ? Math.max(0, daysUntil(end, now)) : 0,
+      tone: gauge.tone,
+    },
   };
+  // D-49: each plan's price now — a month, or the difference for the days left when it's an upgrade.
+  const quotes = new Map<string, PayQuote>();
+  for (const p of plans) {
+    const q = await quoteForShop(db, business, p, now);
+    quotes.set(p.id, {
+      kind: q.kind,
+      amountPaise: q.amountPaise,
+      from: formatIstDate(q.start),
+      to: lastDay(q.end),
+      daysAfter: Math.max(0, daysUntil(q.end, now)),
+      days: q.kind === "UPGRADE" ? q.days : PERIOD_DAYS,
+      monthlyPaise: p.pricePaise,
+    });
+  }
+  const mainQuote = main ? quotes.get(main.id)! : null;
 
   return (
     <div className="space-y-6">
@@ -81,15 +98,16 @@ async function Subscription({ params, searchParams }: Props) {
               planId={main.id}
               planName={main.name}
               maxVehicles={main.maxVehicles}
-              pricePaise={main.pricePaise}
-              label={`Top up ${PERIOD_DAYS} days`}
+              label={mainQuote!.kind === "UPGRADE" ? "Upgrade now" : `Top up ${PERIOD_DAYS} days`}
               switching={!!business.planId && main.id !== business.planId}
               summary={summary}
+              quote={mainQuote!}
               big
             />
             <p className="text-center text-xs text-neutral-500">
-              {main.name} plan, up to {main.maxVehicles} vehicles · covers {formatIstDate(period.start)} to {lastDay(period.end)}
-              {end && end > now ? ", after your current time, so nothing is lost" : ""}. Nothing is charged automatically.
+              {main.name} plan, up to {main.maxVehicles} vehicles · covers {mainQuote!.from} to {mainQuote!.to}
+              {mainQuote!.kind === "MONTH" && end && end > now ? ", after your current time, so nothing is lost" : ""}. Nothing is
+              charged automatically.
             </p>
           </div>
         ) : !canPay ? (
@@ -122,10 +140,10 @@ async function Subscription({ params, searchParams }: Props) {
                       planId={p.id}
                       planName={p.name}
                       maxVehicles={p.maxVehicles}
-                      pricePaise={p.pricePaise}
-                      label="Pay"
+                      label={quotes.get(p.id)!.kind === "UPGRADE" ? "Upgrade now" : "Pay"}
                       switching={p.id !== business.planId}
                       summary={summary}
+                      quote={quotes.get(p.id)!}
                     />
                   </div>
                 )}

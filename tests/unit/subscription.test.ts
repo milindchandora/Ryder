@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activeVehicleLimit, planTooSmallError, vehicleLimitError } from "@/server/domain/subscription/limits";
+import { quoteSubscription } from "@/server/domain/subscription/quote";
 import {
   coveredUntil,
   daysUntil,
@@ -100,10 +101,13 @@ describe("paid periods", () => {
 });
 
 describe("plan vehicle limits (§11)", () => {
-  it("uses the paid plan's limit, else the largest plan's during the trial (OQ-7), else none", () => {
-    expect(activeVehicleLimit(10, 50)).toBe(10);
-    expect(activeVehicleLimit(null, 50)).toBe(50);
-    expect(activeVehicleLimit(null, null)).toBeNull();
+  it("uses the plan covering today; the trial gets the largest (OQ-7); grace keeps the last plan (D-49)", () => {
+    const base = { coveringMax: null, inTrial: false, lastPlanMax: null, largestPlanMax: 50 };
+    expect(activeVehicleLimit({ ...base, coveringMax: 25, lastPlanMax: 10 })).toBe(25); // upgraded, or downgrade not started yet
+    expect(activeVehicleLimit({ ...base, inTrial: true, lastPlanMax: 10 })).toBe(50); // a month paid ahead doesn't shrink the trial
+    expect(activeVehicleLimit({ ...base, lastPlanMax: 10 })).toBe(10); // grace / locked
+    expect(activeVehicleLimit({ ...base })).toBe(50);
+    expect(activeVehicleLimit({ ...base, largestPlanMax: null })).toBeNull();
   });
 
   it("refuses going over the limit and says how many fit", () => {
@@ -116,5 +120,41 @@ describe("plan vehicle limits (§11)", () => {
   it("a plan smaller than the active vehicles can't be chosen", () => {
     expect(planTooSmallError(10, 10)).toBeNull();
     expect(planTooSmallError(11, 10)).toMatch(/11 active vehicles/);
+  });
+});
+
+describe("upgrade or month (D-49)", () => {
+  const starter = { maxVehicles: 10, pricePaise: 500_00 };
+  const growth = { maxVehicles: 25, pricePaise: 1000_00 };
+  // Starter paid 06 Jan → 05 Feb (ends 00:00 IST 06 Feb); trial already over.
+  const state = { trialEndsAt: d("2027-01-06T18:30:00Z"), paidUntil: d("2027-02-05T18:30:00Z") };
+  const paidFrom = d("2027-01-06T18:30:00Z");
+
+  it("upgrading mid-month pays the difference for the days left, rounded up; the end date stays", () => {
+    const now = d("2027-01-20T04:30:00Z"); // 10:00 IST, 20 Jan → 17 days left (20 Jan … 05 Feb)
+    const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
+    expect(q).toMatchObject({ kind: "UPGRADE", days: 17, start: now, end: state.paidUntil });
+    expect(q.amountPaise).toBe(284_00); // 500 × 17/30 = 283.33 → ₹284
+  });
+
+  it("on the last paid day the upgrade costs one day's difference", () => {
+    const q = quoteSubscription({ now: d("2027-02-05T10:00:00Z"), state, paidFrom, current: starter, target: growth });
+    expect(q).toMatchObject({ kind: "UPGRADE", days: 1, amountPaise: 17_00 }); // 16.67 → ₹17
+  });
+
+  it("an upgrade bought in the trial covers the paid month ahead, from its start", () => {
+    const now = d("2026-12-20T06:00:00Z");
+    const q = quoteSubscription({ now, state, paidFrom, current: starter, target: growth });
+    expect(q).toMatchObject({ kind: "UPGRADE", days: 30, start: paidFrom, amountPaise: 500_00 });
+  });
+
+  it("the same plan, a smaller plan, or no paid time left is a month after the covered time", () => {
+    const now = d("2027-01-20T04:30:00Z");
+    expect(quoteSubscription({ now, state, paidFrom, current: starter, target: starter })).toMatchObject({ kind: "MONTH", start: state.paidUntil, amountPaise: 500_00 });
+    expect(quoteSubscription({ now, state, paidFrom, current: growth, target: starter })).toMatchObject({ kind: "MONTH", start: state.paidUntil });
+    const grace = { trialEndsAt: state.trialEndsAt, paidUntil: d("2027-01-10T18:30:00Z") };
+    expect(quoteSubscription({ now, state: grace, paidFrom: null, current: starter, target: growth })).toMatchObject({ kind: "MONTH", start: now, amountPaise: 1000_00 });
+    // Trial with nothing paid: a month after the trial.
+    expect(quoteSubscription({ now: d("2026-12-20T06:00:00Z"), state: { trialEndsAt: state.trialEndsAt, paidUntil: null }, paidFrom: null, current: null, target: growth })).toMatchObject({ kind: "MONTH", start: state.trialEndsAt });
   });
 });

@@ -166,7 +166,7 @@ export async function createVehicle(
   if (!branch) return fail("Complete the shop profile first.");
   try {
     return await db.transaction(async (tx) => {
-      const full = await checkVehicleRoom(tx, businessId, 1);
+      const full = await checkVehicleRoom(tx, businessId, 1, now);
       if (full) return fail(full);
       const [v] = await tx
         .insert(vehicles)
@@ -229,7 +229,7 @@ export async function updateVehicle(
 
 const STATUSES: VehicleStatus[] = ["ACTIVE", "MAINTENANCE", "INACTIVE"];
 
-export async function setVehicleStatus(db: Db, businessId: string, vehicleId: string, status: string): Promise<Result> {
+export async function setVehicleStatus(db: Db, businessId: string, vehicleId: string, status: string, now = new Date()): Promise<Result> {
   if (!STATUSES.includes(status as VehicleStatus)) return fail("Unknown status.");
   return db.transaction(async (tx) => {
     const [v] = await tx
@@ -240,12 +240,12 @@ export async function setVehicleStatus(db: Db, businessId: string, vehicleId: st
     if (!v) return fail("Vehicle not found.");
     // §11: switching a vehicle on must fit the plan's ACTIVE limit.
     if (status === "ACTIVE" && v.status !== "ACTIVE") {
-      const full = await checkVehicleRoom(tx, businessId, 1);
+      const full = await checkVehicleRoom(tx, businessId, 1, now);
       if (full) return fail(full);
     }
     await tx
       .update(vehicles)
-      .set({ status: status as VehicleStatus, updatedAt: new Date() })
+      .set({ status: status as VehicleStatus, updatedAt: now })
       .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)));
     return { ok: true as const };
   });
@@ -384,7 +384,7 @@ export async function createVehicles(
   if (!branch) return fail("Complete the shop profile first.");
   try {
     return await db.transaction(async (tx) => {
-      const full = await checkVehicleRoom(tx, businessId, list.registrations.length);
+      const full = await checkVehicleRoom(tx, businessId, list.registrations.length, now);
       if (full) return fail(full);
       const rows = await tx
         .insert(vehicles)

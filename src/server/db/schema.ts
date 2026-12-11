@@ -546,6 +546,8 @@ export const smsOutbox = pgTable(
 // ─── Subscriptions (Phase 6) ──────────────────────────────────────────────────
 
 export const subscriptionPaymentStatus = pgEnum("subscription_payment_status", ["CREATED", "PAID", "FAILED"]);
+/** MONTH: a 30-day month (D-48). UPGRADE: the price difference to a bigger plan for the paid days left (D-49). */
+export const subscriptionPaymentKind = pgEnum("subscription_payment_kind", ["MONTH", "UPGRADE"]);
 
 /** D-48: one prepaid month of a plan, paid through a one-time Razorpay order. */
 export const subscriptionPayments = pgTable(
@@ -558,6 +560,7 @@ export const subscriptionPayments = pgTable(
     planId: uuid("plan_id")
       .notNull()
       .references(() => plans.id),
+    kind: subscriptionPaymentKind("kind").notNull().default("MONTH"),
     amountPaise: integer("amount_paise").notNull(),
     razorpayOrderId: text("razorpay_order_id").notNull().unique(),
     razorpayPaymentId: text("razorpay_payment_id"),
