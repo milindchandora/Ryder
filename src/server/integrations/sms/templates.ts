@@ -9,6 +9,9 @@ import { formatIstDateTime, formatIstTime } from "@/lib/time";
 type Booking = { startAt: Date; endAt: Date; reservationFeePaise: number; balancePaise: number };
 type Vehicle = { brand: string; model: string; registrationNumber?: string };
 
+/** How long a refund takes to show in the customer's account (bank timing, not ours). Told in every refund SMS. */
+const REFUND_TIME = "It usually reaches your account in 5-7 working days.";
+
 const when = (b: Booking) => `${formatIstDateTime(b.startAt)}–${formatIstTime(b.endAt)}`;
 /** "Honda Activa 6G (GJ06AB1234)": the number tells customer and shop exactly which vehicle (D-45). */
 const ride = (v: Vehicle) => `${v.brand} ${v.model}${v.registrationNumber ? ` (${v.registrationNumber})` : ""}`;
@@ -51,7 +54,7 @@ export const SMS = {
   customerNotConfirmed: {
     dltId: "",
     text: (v: Vehicle, b: Booking) =>
-      `RYDER: Your booking for ${ride(v)}, ${when(b)} was not confirmed. Your reservation fee of ${formatPaise(b.reservationFeePaise)} will be refunded.`,
+      `RYDER: Your booking for ${ride(v)}, ${when(b)} was not confirmed. Your reservation fee of ${formatPaise(b.reservationFeePaise)} will be refunded. ${REFUND_TIME}`,
   },
   customerPickupReminder: {
     dltId: "",
@@ -61,7 +64,7 @@ export const SMS = {
   customerCancelledByPlatform: {
     dltId: "",
     text: (v: Vehicle, b: Booking) =>
-      `RYDER: Your booking for ${ride(v)}, ${when(b)} was cancelled by RYDER and your reservation fee of ${formatPaise(b.reservationFeePaise)} is being refunded.`,
+      `RYDER: Your booking for ${ride(v)}, ${when(b)} was cancelled by RYDER and your reservation fee of ${formatPaise(b.reservationFeePaise)} is being refunded. ${REFUND_TIME}`,
   },
   shopGraceReminder: {
     dltId: "",
