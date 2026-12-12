@@ -99,11 +99,23 @@ async function ShopHeader({ params }: { params: Promise<{ businessId: string }> 
           {!canSubscribe && " Ask the shop owner to subscribe."}
         </Banner>
       )}
+      {status === "SUSPENDED" && (
+        <Banner tone="warn">
+          RYDER has suspended this shop{business.suspendedReason ? `: ${business.suspendedReason}` : ""}. Your vehicles aren&apos;t
+          listed and upcoming bookings were cancelled and refunded. Rentals already out can still be marked returned in
+          Bookings. All your data is kept. Contact RYDER support.
+        </Banner>
+      )}
       {status === "REJECTED" && <Banner tone="warn">This shop was not approved. Contact RYDER support for details.</Banner>}
-      {!isShopEditable(status) && status !== "REJECTED" && status !== "LOCKED" && (
+      {!isShopEditable(status) && status !== "REJECTED" && status !== "LOCKED" && status !== "SUSPENDED" && (
         <Banner tone="warn">This shop is {STATUS_LABEL[status].toLowerCase()}. Changes are turned off.</Banner>
       )}
-      <ShopNav businessId={businessId} ownerTools={can(role, "shop.editProfile")} closed={dashboardClosed(status, role)} />
+      <ShopNav
+        businessId={businessId}
+        ownerTools={can(role, "shop.editProfile")}
+        closed={dashboardClosed(status, role)}
+        canSubscribe={status !== "SUSPENDED"}
+      />
     </div>
   );
 }

@@ -9,6 +9,8 @@ import type { AcceptMode } from "@/server/db/schema";
 import { systemClock } from "@/lib/time";
 import { z } from "zod";
 import { savePlan } from "@/server/admin/plans";
+import { restoreShop, restoreVehicle, suspendShop, suspendVehicle } from "@/server/admin/suspend";
+import { bookingDeps } from "@/server/bookings";
 
 /** Every admin action: logged in AND admin, checked on the server. */
 async function asAdmin(fn: () => Promise<Result>, message: string): Promise<FormState> {
@@ -54,3 +56,37 @@ export async function savePlanAction(planId: string | null, _prev: FormState, fd
     planId ? "Plan saved." : "Plan added.",
   );
 }
+
+// D-55: suspend or restore a shop or a vehicle. Suspending cancels and refunds its upcoming bookings at once.
+const done = (r: Result<{ cancelled: number }>): Result => (r.ok ? { ok: true } : r);
+
+export async function suspendShopAction(businessId: string, reason: string): Promise<FormState> {
+  let cancelled = 0;
+  const state = await asAdmin(async () => {
+    const r = await suspendShop(bookingDeps(), businessId, reason);
+    if (r.ok) cancelled = r.cancelled;
+    return done(r);
+  }, "");
+  return state?.ok ? { ok: true, message: `Shop suspended. ${cancelledText(cancelled)}` } : state;
+}
+
+export async function restoreShopAction(businessId: string): Promise<FormState> {
+  return asAdmin(() => restoreShop(bookingDeps(), businessId), "Shop restored. The owner has been told.");
+}
+
+export async function suspendVehicleAction(vehicleId: string, reason: string): Promise<FormState> {
+  let cancelled = 0;
+  const state = await asAdmin(async () => {
+    const r = await suspendVehicle(bookingDeps(), vehicleId, reason);
+    if (r.ok) cancelled = r.cancelled;
+    return done(r);
+  }, "");
+  return state?.ok ? { ok: true, message: `Vehicle suspended. ${cancelledText(cancelled)}` } : state;
+}
+
+export async function restoreVehicleAction(vehicleId: string): Promise<FormState> {
+  return asAdmin(() => restoreVehicle(bookingDeps(), vehicleId), "Vehicle restored as Inactive. The owner can switch it on.");
+}
+
+const cancelledText = (n: number) =>
+  n === 0 ? "No upcoming bookings to cancel." : `${n} upcoming ${n === 1 ? "booking was" : "bookings were"} cancelled and refunded.`;

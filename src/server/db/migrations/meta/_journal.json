@@ -99,6 +99,13 @@
       "when": 1797024264583,
       "tag": "0013_subscription_boosters",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797088311063,
+      "tag": "0014_suspensions",
+      "breakpoints": true
     }
   ]
 }

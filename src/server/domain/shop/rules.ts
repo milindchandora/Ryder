@@ -61,16 +61,23 @@ export function isShopEditable(status: BusinessStatus): boolean {
 /** States in which the shop can pay for its plan: after approval, including LOCKED (§11: subscribing restores it). */
 const CAN_SUBSCRIBE: readonly BusinessStatus[] = ["TRIAL", "ACTIVE", "GRACE", "LOCKED"];
 
+/** A locked or suspended shop still finishes rentals already out (the vehicle must be marked returned). */
+const FINISHING: readonly BusinessStatus[] = ["LOCKED", "SUSPENDED"];
+
 /** Whether `action` is possible in this shop state (who may do it is `can`). */
+
 export function actionAllowedInState(status: BusinessStatus, action: ShopAction): boolean {
   if (action === "shop.view" || action === "export.pdf") return true; // D-22: past records, in every state
+  // D-55: the Bookings page stays open so returns can be marked. Its waiting and confirmed bookings are cancelled,
+  // and accept/pickup refuse a shop that can't take bookings (shop-actions.ts), so only returns are left.
+  if (action === "booking.handle" && FINISHING.includes(status)) return true;
   if (action === "subscription.manage") return CAN_SUBSCRIBE.includes(status);
   return isShopEditable(status);
 }
 
-/** D-20, D-22: what a locked shop still opens — Subscribe and the booking PDF. */
+/** D-20, D-22, D-55: what a locked or suspended shop still opens: Subscribe (locked only), the booking PDF, and Bookings to finish rentals already out. */
 export function openWhenClosed(action: ShopAction): boolean {
-  return action === "subscription.manage" || action === "export.pdf";
+  return action === "subscription.manage" || action === "export.pdf" || action === "booking.handle";
 }
 
 /**
@@ -78,7 +85,7 @@ export function openWhenClosed(action: ShopAction): boolean {
  * sent to the subscription page; RYDER admins still see everything.
  */
 export function dashboardClosed(status: BusinessStatus, role: ShopRole): boolean {
-  return status === "LOCKED" && role !== "ADMIN";
+  return (status === "LOCKED" || status === "SUSPENDED") && role !== "ADMIN";
 }
 
 export const SHOP_NOT_EDITABLE = "This shop can't be changed in its current state.";

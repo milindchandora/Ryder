@@ -14,7 +14,8 @@ import { OpenSwitch } from "@/app/business/open-switch";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { formatIstDate, formatIstDateTime, systemClock } from "@/lib/time";
-import { setAcceptModeAction } from "../../actions";
+import { restoreShopAction, setAcceptModeAction, suspendShopAction } from "../../actions";
+import { SuspendButton } from "../../suspend-button";
 import { BookingsTable, VehiclesTable } from "../../tables";
 import { AdminPage, ShopStatePill, TD, Table, Tile, stateDetail } from "../../ui";
 
@@ -58,10 +59,26 @@ async function Shop({ params, searchParams }: Props) {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{shop.name}</h1>
         <ShopStatePill status={shop.status} detail={stateDetail(shop, now)} />
-        <Link href={dash} className="ml-auto rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium">
-          Open shop dashboard
-        </Link>
+        <div className="ml-auto flex flex-wrap items-start gap-2">
+          <Link href={dash} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium">
+            Open shop dashboard
+          </Link>
+          {(["TRIAL", "ACTIVE", "GRACE", "LOCKED", "SUSPENDED"] as const).some((s) => s === shop.status) && (
+            <SuspendButton
+              what={shop.name}
+              suspended={shop.status === "SUSPENDED"}
+              suspend={suspendShopAction.bind(null, shop.id)}
+              restore={restoreShopAction.bind(null, shop.id)}
+            />
+          )}
+        </div>
       </div>
+      {shop.status === "SUSPENDED" && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          Suspended{shop.suspendedAt ? ` on ${formatIstDateTime(shop.suspendedAt)}` : ""}: {shop.suspendedReason ?? "no reason given"}. Hidden from
+          search; upcoming bookings were cancelled and refunded. Restoring puts it back where its trial or paid dates say.
+        </p>
+      )}
       <p className="text-sm text-neutral-600">
         {shop.address ? `${shop.address}, ` : ""}
         {shop.area ?? "—"}, {shop.city} · owner {shop.owner ? `${shop.owner.name ?? ""} ${formatPhone(shop.owner.phone)}`.trim() : "—"}

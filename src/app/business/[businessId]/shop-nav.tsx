@@ -5,15 +5,28 @@ import { usePathname } from "next/navigation";
 
 type NavLink = { href: string; label: string; exact?: boolean };
 
-export function ShopNav({ businessId, ownerTools, closed }: { businessId: string; ownerTools: boolean; closed: boolean }) {
+export function ShopNav({
+  businessId,
+  ownerTools,
+  closed,
+  canSubscribe = true,
+}: {
+  businessId: string;
+  ownerTools: boolean;
+  closed: boolean;
+  /** False while suspended: a payment wouldn't lift a suspension. */
+  canSubscribe?: boolean;
+}) {
   const pathname = usePathname();
   const base = `/business/${businessId}`;
   const subscription: NavLink = { href: `${base}/subscription`, label: "Subscription" };
   const pdf: NavLink = { href: `${base}/export`, label: "Booking PDF" };
-  // D-20, D-22: a locked shop keeps only "Subscribe" and the booking PDF.
-  const links: NavLink[] = closed ? (ownerTools ? [subscription, pdf] : []) : [
+  const bookings: NavLink = { href: `${base}/bookings`, label: "Bookings" };
+  // D-20, D-22, D-55: a locked or suspended shop keeps Bookings (to finish rentals already out), the booking PDF,
+  // and Subscribe when locked.
+  const links: NavLink[] = closed ? [bookings, ...(ownerTools ? [...(canSubscribe ? [subscription] : []), pdf] : [])] : [
     { href: base, label: "Overview", exact: true },
-    { href: `${base}/bookings`, label: "Bookings" },
+    bookings,
     { href: `${base}/calendar`, label: "Calendar" },
     { href: `${base}/vehicles`, label: "Vehicles" },
     ...(ownerTools

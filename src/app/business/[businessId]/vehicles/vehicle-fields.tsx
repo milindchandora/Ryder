@@ -4,6 +4,8 @@ import type { Vehicle, vehicleTypes } from "@/server/db/schema";
 import { paiseToRupeeInput as rupees } from "@/lib/money";
 
 export const VEHICLE_STATUS_LABEL = { ACTIVE: "Active", MAINTENANCE: "Maintenance", INACTIVE: "Inactive" } as const;
+/** For display: also "Suspended by RYDER" (D-55), which only an admin sets, so it isn't an option in the status menu. */
+export const VEHICLE_STATUS_TEXT = { ...VEHICLE_STATUS_LABEL, SUSPENDED: "Suspended by RYDER" } as const;
 
 type VehicleType = typeof vehicleTypes.$inferSelect;
 

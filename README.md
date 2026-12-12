@@ -4,7 +4,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–4 and 6 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), and shop subscriptions. Phase 5, the mobile-first customer website, is built and waiting for its on-phone check; Phase 7 is in progress: the booking PDF, shop stats and the admin panel are done; suspending shops and vehicles is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–4 and 6 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), and shop subscriptions. Phase 5, the mobile-first customer website, is built and waiting for its on-phone check; Phase 7 is in progress: the booking PDF, shop stats and the admin panel (including suspending shops and vehicles with automatic refunds) are done. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -15,7 +15,7 @@ Launching first in Vadodara, Gujarat.
 | **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every day and every vehicle with its bookings (also while locked) · stats: rent earned and vehicles ranked by money and how busy they were |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
-| **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · admin console with a sidebar: platform overview, shops by state with plan, vehicle limit and 30-day numbers, every vehicle (correct prices and fees), customers, bookings searchable by number, phone or vehicle · edit and add subscription plans, with rules that never hurt a shop already on one · choose whether each shop confirms bookings by hand or automatically |
+| **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · admin console with a sidebar: platform overview, shops by state with plan, vehicle limit and 30-day numbers, every vehicle (correct prices and fees), customers, bookings searchable by number, phone or vehicle · edit and add subscription plans, with rules that never hurt a shop already on one · suspend a shop or vehicle with a reason: upcoming bookings are cancelled and refunded at once · choose whether each shop confirms bookings by hand or automatically |
 | **Customers** | Search every shop for today or tomorrow · identical vehicles of a shop shown as one card ("3 available") · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
 | **Everyone** | Phone + OTP login, no passwords |
 
@@ -42,7 +42,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 241 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 246 tests: unit + integration against a real PostgreSQL database
 npm run verify:roles    # HTTP checks: each role can open only its own pages
 ```
 

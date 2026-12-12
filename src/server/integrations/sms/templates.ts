@@ -83,4 +83,22 @@ export const SMS = {
     text: (shop: string, link: string) =>
       `RYDER: ${shop} is now locked because the subscription wasn't paid. Your data is kept. Subscribe any time to restore everything: ${link}`,
   },
+  shopSuspended: {
+    dltId: "",
+    text: (shop: string, reason: string) =>
+      `RYDER: ${shop} has been suspended by RYDER (${reason}). Your vehicles are not listed and upcoming bookings are cancelled and refunded. Contact RYDER support.`,
+  },
+  shopRestored: {
+    dltId: "",
+    text: (shop: string, link: string) => `RYDER: ${shop} is no longer suspended by RYDER. Open your dashboard: ${link}`,
+  },
+  shopVehicleSuspended: {
+    dltId: "",
+    text: (v: Vehicle, reason: string) =>
+      `RYDER: ${ride(v)} has been suspended by RYDER (${reason}). It is not listed and its upcoming bookings are cancelled and refunded. Contact RYDER support.`,
+  },
+  shopVehicleRestored: {
+    dltId: "",
+    text: (v: Vehicle, link: string) => `RYDER: ${ride(v)} is no longer suspended. It is set to Inactive; switch it on when it's ready: ${link}`,
+  },
 } as const;

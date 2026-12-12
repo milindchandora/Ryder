@@ -101,6 +101,8 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["admin", `/admin/shops/${shop}`, "Shop settings", null],
     ["admin", `/admin/shops/${shop}`, "How bookings are confirmed", null],
     ["admin", `/admin/shops/${shop}`, "Open for bookings", null],
+    ["admin", `/admin/shops/${shop}`, "Suspend", null], // D-55 (not pressed: the check only reads)
+    ["admin", "/admin/vehicles", "Suspend", null],
     ["admin", `/admin/shops/${shop}?tab=vehicles`, "Activa", null],
     ["admin", `/admin/shops/${shop}?tab=subscription`, "Subscription page", null],
     ["admin", "/admin/vehicles", "Activa", null],

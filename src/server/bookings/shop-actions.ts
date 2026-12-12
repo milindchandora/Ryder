@@ -3,7 +3,7 @@
  * Callers check permission (`booking.handle`) first; every function also checks the booking belongs to the shop.
  */
 import { and, eq, gt, lte, ne, sql } from "drizzle-orm";
-import { bookings, payments } from "@/server/db/schema";
+import { bookings, businesses, payments, vehicles } from "@/server/db/schema";
 import { SMS } from "@/server/integrations/sms/templates";
 import { lateChargePaise, latePerQuarterPaise } from "@/server/domain/pricing/late";
 import { waitDiscountPaise } from "@/server/domain/booking/wait-discount";
@@ -22,10 +22,30 @@ async function shopBooking(db: DbOrTx, businessId: string, bookingId: string) {
   return b ?? null;
 }
 
+/**
+ * D-55: a locked or suspended shop, or a suspended vehicle, takes no booking forward (its waiting and confirmed
+ * ones are being cancelled and refunded); only returns of rentals already out go on.
+ */
+async function cantServe(db: DbOrTx, bookingId: string): Promise<string | null> {
+  const [r] = await db
+    .select({ shop: businesses.status, vehicle: vehicles.status })
+    .from(bookings)
+    .innerJoin(businesses, eq(businesses.id, bookings.businessId))
+    .innerJoin(vehicles, eq(vehicles.id, bookings.vehicleId))
+    .where(eq(bookings.id, bookingId))
+    .limit(1);
+  if (!r) return null;
+  if (r.shop === "LOCKED") return "The shop is locked, so this booking is being cancelled and refunded.";
+  if (r.shop === "SUSPENDED" || r.vehicle === "SUSPENDED") return "RYDER has suspended this, so the booking is being cancelled and refunded.";
+  return null;
+}
+
 export async function acceptBooking(deps: BookingDeps, businessId: string, bookingId: string, actorUserId: string): Promise<Outcome> {
   const b = await shopBooking(deps.db, businessId, bookingId);
   if (!b) return { ok: false, error: "Booking not found." };
   if (b.status !== "PENDING_ACCEPTANCE") return { ok: false, error: "This request is no longer waiting for an answer." };
+  const blocked = await cantServe(deps.db, bookingId);
+  if (blocked) return { ok: false, error: blocked };
   if (b.acceptDeadline && deps.clock() >= b.acceptDeadline) {
     return { ok: false, error: "The 10 minutes to answer have passed; the customer is being refunded." };
   }
@@ -103,6 +123,8 @@ export async function markPickup(
       .for("update");
     if (!b) return { ok: false, error: "Booking not found." };
     if (b.status !== "CONFIRMED") return { ok: false, error: "Only a confirmed booking can be picked up." };
+    const blocked = await cantServe(tx, bookingId);
+    if (blocked) return { ok: false, error: blocked };
     if (now.getTime() < b.startAt.getTime() - PICKUP_EARLY_MINUTES * 60_000) {
       return { ok: false, error: `Pickup can be marked from ${PICKUP_EARLY_MINUTES} minutes before the booked time.` };
     }

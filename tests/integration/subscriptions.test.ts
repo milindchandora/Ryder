@@ -25,7 +25,8 @@ import { authorizeShopAction } from "@/server/shops/access";
 import { createHold } from "@/server/availability/occupancy";
 import { searchAvailableVehicles } from "@/server/availability/search";
 import { processPayment, startCheckout } from "@/server/bookings/checkout";
-import { markPickup } from "@/server/bookings/shop-actions";
+import { acceptBooking, markPickup, markReturn } from "@/server/bookings/shop-actions";
+import { restoreShop, restoreVehicle, suspendShop, suspendVehicle } from "@/server/admin/suspend";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
 import { shopVehicleLimit } from "@/server/subscriptions/limits";
 import { processSubscriptionPayment, startBoosterPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
@@ -418,6 +419,106 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
     gateway.refund = realRefund;
     await advanceSubscriptions(deps);
     expect((await db.select().from(payments).where(eq(payments.bookingId, c.bookingId)))[0].status).toBe("REFUNDED");
+  });
+});
+
+describe("admin suspends a shop or a vehicle (D-55, §10.5.4)", () => {
+  const status = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0].status;
+  const pay = async (id: string) => (await db.select().from(payments).where(eq(payments.bookingId, id)))[0];
+  const book = async (vid: string, startH: number, endH: number, day = "2026-12-10") => {
+    const c = await startCheckout(deps, { customerId, vehicleId: vid, start: at(day, startH), end: at(day, endH) });
+    if (!c.ok) throw new Error(c.error);
+    const [p] = await db.select().from(payments).where(eq(payments.bookingId, c.bookingId));
+    await processPayment(deps, gateway.pay(p.razorpayOrderId));
+    return c.bookingId;
+  };
+  const setMode = (acceptMode: "AUTO" | "MANUAL") => db.update(businessSettings).set({ acceptMode }).where(eq(businessSettings.businessId, businessId));
+  const owner = () => ({ id: ownerId, isAdmin: false });
+
+  it("suspending a shop cancels and refunds at once, hides it, keeps rentals already out; restoring follows its dates", async () => {
+    setNow("2026-12-09T04:50:00Z"); // 10:20 IST, 09 Dec (trial)
+    const second = await createVehicle(db, businessId, vehicleInput("GJ06SS0002"), t.clock());
+    const third = await createVehicle(db, businessId, vehicleInput("GJ06SS0003"), t.clock());
+    if (!second.ok || !third.ok) throw new Error("setup");
+    await setMode("AUTO");
+    const confirmed = await book(vehicleId, 12, 15);
+    const out = await book(second.vehicleId, 11, 14, "2026-12-09");
+    await setMode("MANUAL");
+    const waiting = await book(third.vehicleId, 12, 15);
+    setNow("2026-12-09T05:35:00Z"); // 11:05 IST
+    expect((await markPickup(deps, businessId, out, ownerId, { documentsVerified: true })).ok).toBe(true);
+
+    expect(await suspendShop(deps, businessId, " x ")).toMatchObject({ ok: false }); // a reason is required
+    expect(await suspendShop(deps, businessId, "Customer complaints")).toEqual({ ok: true, cancelled: 2 });
+    expect(await shop()).toMatchObject({ status: "SUSPENDED", suspendedReason: "Customer complaints" });
+    expect(await status(confirmed)).toBe("CANCELLED_BY_PLATFORM");
+    expect((await pay(confirmed)).status).toBe("REFUNDED");
+    expect((await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, confirmed)))[0].reversedAt).not.toBeNull();
+    expect(await status(waiting)).toBe("CANCELLED_BY_PLATFORM");
+    expect((await pay(waiting)).status).toBe("RELEASED");
+    expect(await status(out)).toBe("ACTIVE");
+    expect(await ownerTexts()).toContain("shopSuspended");
+    expect(await suspendShop(deps, businessId, "Again")).toMatchObject({ ok: false });
+
+    // Hidden from search; nothing can be changed, but the rental already out can be marked returned.
+    const range = { cityId, start: at("2026-12-10", 12), end: at("2026-12-10", 15) };
+    expect(await searchAvailableVehicles(db, t.clock(), range)).toHaveLength(0);
+    expect(await authorizeShopAction(db, owner(), businessId, "vehicle.edit")).toMatchObject({ ok: false });
+    expect(await authorizeShopAction(db, owner(), businessId, "subscription.manage")).toMatchObject({ ok: false });
+    expect(await authorizeShopAction(db, owner(), businessId, "booking.handle")).toMatchObject({ ok: true });
+    setNow("2026-12-09T08:30:00Z"); // 14:00 IST, on time
+    expect((await markReturn(deps, businessId, out, ownerId, {})).ok).toBe(true);
+
+    // Restore: still inside the free trial → TRIAL; listed again.
+    expect(await restoreShop(deps, businessId)).toEqual({ ok: true, status: "TRIAL" });
+    expect(await shop()).toMatchObject({ status: "TRIAL", suspendedReason: null, suspendedAt: null });
+    expect(await searchAvailableVehicles(db, t.clock(), range)).not.toHaveLength(0);
+    expect(await ownerTexts()).toContain("shopRestored");
+    expect(await restoreShop(deps, businessId)).toMatchObject({ ok: false });
+  });
+
+  it("a shop restored after its covered time ran out goes to grace or locked, as its dates say", async () => {
+    setNow("2026-12-09T04:50:00Z");
+    await suspendShop(deps, businessId, "Checking documents");
+    setNow(new Date(TRIAL_END.getTime() + 2 * DAY));
+    expect(await restoreShop(deps, businessId)).toEqual({ ok: true, status: "GRACE" });
+    await suspendShop(deps, businessId, "Checking documents");
+    setNow(new Date(LOCK.getTime() + DAY));
+    expect(await restoreShop(deps, businessId)).toEqual({ ok: true, status: "LOCKED" });
+  });
+
+  it("suspending a vehicle cancels its bookings only; the owner can't switch it back; restoring makes it Inactive", async () => {
+    setNow("2026-12-09T04:50:00Z");
+    const other = await createVehicle(db, businessId, vehicleInput("GJ06SS0002"), t.clock());
+    if (!other.ok) throw new Error("setup");
+    await setMode("AUTO");
+    const hit = await book(vehicleId, 12, 15);
+    const kept = await book(other.vehicleId, 12, 15);
+
+    expect(await suspendVehicle(deps, vehicleId, "Fake registration")).toEqual({ ok: true, cancelled: 1 });
+    expect(await status(hit)).toBe("CANCELLED_BY_PLATFORM");
+    expect((await pay(hit)).status).toBe("REFUNDED");
+    expect(await status(kept)).toBe("CONFIRMED");
+    expect(await ownerTexts()).toContain("shopVehicleSuspended");
+
+    expect(await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).toMatchObject({ ok: false });
+    expect(await createHold(deps, { customerId, vehicleId, start: at("2026-12-10", 16), end: at("2026-12-10", 18) })).toMatchObject({ ok: false });
+    // Running the sweeper again cancels nothing more and refunds nothing twice.
+    expect((await advanceSubscriptions(deps)).bookingsCancelled).toBe(0);
+    expect(gateway.refunds).toHaveLength(1);
+
+    expect(await restoreVehicle(deps, vehicleId)).toEqual({ ok: true });
+    const [v] = await db.select().from(vehicles).where(eq(vehicles.id, vehicleId));
+    expect(v).toMatchObject({ status: "INACTIVE", suspendedReason: null });
+    expect((await setVehicleStatus(db, businessId, vehicleId, "ACTIVE", t.clock())).ok).toBe(true);
+  });
+
+  it("a request can't be accepted for a suspended vehicle, even before the cancel step runs", async () => {
+    setNow("2026-12-09T04:50:00Z");
+    const waiting = await book(vehicleId, 12, 15);
+    await db.update(vehicles).set({ status: "SUSPENDED" }).where(eq(vehicles.id, vehicleId)); // no cancel step yet
+    expect(await acceptBooking(deps, businessId, waiting, ownerId)).toMatchObject({ ok: false });
+    expect(await status(waiting)).toBe("PENDING_ACCEPTANCE");
   });
 });
 

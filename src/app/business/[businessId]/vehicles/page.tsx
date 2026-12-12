@@ -6,7 +6,7 @@ import { can, isShopEditable } from "@/server/domain/shop/rules";
 import { listVehicles } from "@/server/shops/vehicles";
 import { formatPaise } from "@/lib/money";
 import { BUTTON } from "@/components/styles";
-import { VEHICLE_STATUS_LABEL } from "./vehicle-fields";
+import { VEHICLE_STATUS_TEXT } from "./vehicle-fields";
 
 type Props = { params: Promise<{ businessId: string }>; searchParams: Promise<{ added?: string }> };
 
@@ -69,7 +69,7 @@ async function Vehicles({ params, searchParams }: Props) {
                   <td className="px-4 py-2 text-right tabular-nums">{formatPaise(v.hourlyPricePaise)}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatPaise(v.dayPricePaise)}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatPaise(v.reservationFeePaise)}</td>
-                  <td className="px-4 py-2">{VEHICLE_STATUS_LABEL[v.status]}</td>
+                  <td className={`px-4 py-2 ${v.status === "SUSPENDED" ? "font-medium text-red-700" : ""}`}>{VEHICLE_STATUS_TEXT[v.status]}</td>
                 </tr>
               ))}
             </tbody>

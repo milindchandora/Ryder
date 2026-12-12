@@ -3,8 +3,8 @@
  * each status change only applies if the shop is still in the status it was read in, each reminder is
  * recorded under a primary key before it is queued, and each booking moves through `transition`.
  */
-import { and, eq, gt, inArray } from "drizzle-orm";
-import { bookings, businessMembers, businesses, payments, subscriptionReminders, users } from "@/server/db/schema";
+import { and, eq, gt, inArray, or } from "drizzle-orm";
+import { bookings, businessMembers, businesses, payments, subscriptionReminders, users, vehicles } from "@/server/db/schema";
 import { formatIstDate } from "@/lib/time";
 import { SMS } from "@/server/integrations/sms/templates";
 import { coveredUntil, expectedStatus, graceDay, GRACE_DAYS, GRACE_REMINDER_DAYS, lockAt } from "@/server/domain/subscription/stages";
@@ -59,7 +59,7 @@ export async function advanceSubscriptions(deps: BookingDeps): Promise<Subscript
     }
   }
 
-  report.bookingsCancelled = await cancelBookingsOfClosedShops(deps);
+  report.bookingsCancelled = await cancelPlatformBookings(deps);
   return report;
 }
 
@@ -86,31 +86,41 @@ export async function ownerPhone(db: DbOrTx, businessId: string): Promise<string
 }
 
 /**
- * D-21 / §10.5.4: a locked (or suspended) shop can't serve its bookings, so every booking still waiting or
- * confirmed (and not over yet) is cancelled. One whose time passed without pickup is a no-show: left alone
- * until the no-show policy exists (OQ-5). A captured fee is refunded and the shop's transfer reversed; an authorization not yet
- * captured is released (Razorpay auto-refunds it, D-39). Bookings already picked up are left to finish.
- * Runs every sweep, so a booking confirmed in the moment the shop locked is caught on the next run.
+ * D-21 / §10.5.4, D-55: a locked or suspended shop, or a suspended vehicle, can't serve its bookings, so every
+ * booking still waiting or confirmed (and not over yet) is cancelled. One whose time passed without pickup is a
+ * no-show: left alone until the no-show policy exists (OQ-5). A captured fee is refunded and the shop's transfer
+ * reversed; an authorization not yet captured is released (Razorpay auto-refunds it, D-39). Bookings already
+ * picked up are left to finish. Runs every sweep, so a booking confirmed in the moment the shop locked is caught
+ * on the next run; admin suspensions call it straight away.
  */
-async function cancelBookingsOfClosedShops(deps: BookingDeps): Promise<number> {
+export async function cancelPlatformBookings(deps: BookingDeps): Promise<number> {
   const due = await deps.db
-    .select({ id: bookings.id, status: bookings.status })
+    .select({ id: bookings.id, status: bookings.status, shopStatus: businesses.status, vehicleStatus: vehicles.status })
     .from(bookings)
     .innerJoin(businesses, eq(businesses.id, bookings.businessId))
+    .innerJoin(vehicles, eq(vehicles.id, bookings.vehicleId))
     .where(
       and(
-        inArray(businesses.status, ["LOCKED", "SUSPENDED"]),
+        or(inArray(businesses.status, ["LOCKED", "SUSPENDED"]), eq(vehicles.status, "SUSPENDED")),
         inArray(bookings.status, ["PENDING_ACCEPTANCE", "CONFIRMED"]),
         gt(bookings.endAt, deps.clock()),
       ),
     );
 
   let n = 0;
-  for (const { id, status } of due) {
+  for (const { id, status, shopStatus, vehicleStatus } of due) {
     const now = deps.clock();
     const from = status as "PENDING_ACCEPTANCE" | "CONFIRMED";
+    const reason =
+      shopStatus === "LOCKED"
+        ? "The shop's account is closed (not subscribed)"
+        : shopStatus === "SUSPENDED"
+          ? "RYDER suspended the shop"
+          : vehicleStatus === "SUSPENDED"
+            ? "RYDER suspended the vehicle"
+            : "Cancelled by RYDER";
     const cancelled = await deps.db.transaction(async (tx) => {
-      const b = await transition(tx, id, from, "CANCELLED_BY_PLATFORM", { now, reason: "The shop's account is closed (not subscribed)" });
+      const b = await transition(tx, id, from, "CANCELLED_BY_PLATFORM", { now, reason });
       if (!b) return false;
       await tx
         .update(payments)
@@ -125,7 +135,7 @@ async function cancelBookingsOfClosedShops(deps: BookingDeps): Promise<number> {
     // Outside the transaction: the refund calls Razorpay. refundCaptured is idempotent; if it fails here, the
     // next sweep retries it (see retryPlatformRefunds).
     try {
-      await refundCaptured(deps, id, "Shop locked");
+      await refundCaptured(deps, id, reason);
     } catch (e) {
       console.error(`Refund for cancelled booking ${id} failed; will retry`, e);
     }
@@ -144,7 +154,7 @@ async function retryPlatformRefunds(deps: BookingDeps) {
     .where(and(eq(bookings.status, "CANCELLED_BY_PLATFORM"), eq(payments.status, "CAPTURED")));
   for (const { id } of left) {
     try {
-      await refundCaptured(deps, id, "Shop locked (retry)");
+      await refundCaptured(deps, id, "Cancelled by RYDER (retry)");
     } catch (e) {
       console.error(`Refund retry for booking ${id} failed`, e);
     }

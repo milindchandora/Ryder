@@ -72,9 +72,11 @@ export async function requireShopAccess(
   const user = await requireUser(`/business/${businessId}`);
   const access = await findShopAccess(db, user, businessId);
   if (!access || !can(access.role, action)) redirect("/business");
-  // D-20: a locked shop's dashboard shows only the subscription page (owners) — staff go back to their list.
+  // D-20, D-55: a locked shop's owner lands on Subscription; everyone else in a closed shop on Bookings, to finish
+  // rentals already out.
   if (!opts.allowClosed && !openWhenClosed(action) && dashboardClosed(access.business.status, access.role)) {
-    redirect(can(access.role, "subscription.manage") ? `/business/${businessId}/subscription` : "/business");
+    const subscribe = access.business.status === "LOCKED" && can(access.role, "subscription.manage");
+    redirect(subscribe ? `/business/${businessId}/subscription` : `/business/${businessId}/bookings`);
   }
   return { ...access, user };
 }

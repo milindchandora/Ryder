@@ -134,7 +134,7 @@ describe("locked shops (D-20)", () => {
     expect(actionAllowedInState("LOCKED", "subscription.manage")).toBe(true);
     expect(actionAllowedInState("LOCKED", "shop.view")).toBe(true);
     expect(actionAllowedInState("LOCKED", "vehicle.edit")).toBe(false);
-    expect(actionAllowedInState("LOCKED", "booking.handle")).toBe(false);
+    expect(actionAllowedInState("LOCKED", "booking.handle")).toBe(true); // D-55: to mark rentals already out as returned
     expect(actionAllowedInState("GRACE", "vehicle.edit")).toBe(true);
   });
 
@@ -177,5 +177,23 @@ describe("stats permission (§6, §14)", () => {
     expect(actionAllowedInState("ACTIVE", "stats.view")).toBe(true);
     expect(actionAllowedInState("LOCKED", "stats.view")).toBe(false);
     expect(openWhenClosed("stats.view")).toBe(false);
+  });
+});
+
+describe("locked or suspended shop (D-20, D-55)", () => {
+  it("keeps Bookings open to finish rentals already out; a suspended shop can't subscribe; everything else is closed", () => {
+    for (const st of ["LOCKED", "SUSPENDED"] as const) {
+      expect(actionAllowedInState(st, "booking.handle")).toBe(true);
+      expect(actionAllowedInState(st, "vehicle.edit")).toBe(false);
+      expect(actionAllowedInState(st, "block.manage")).toBe(false);
+      expect(dashboardClosed(st, "OWNER")).toBe(true);
+      expect(dashboardClosed(st, "STAFF")).toBe(true);
+      expect(dashboardClosed(st, "ADMIN")).toBe(false);
+    }
+    expect(openWhenClosed("booking.handle")).toBe(true);
+    expect(actionAllowedInState("SUSPENDED", "subscription.manage")).toBe(false);
+    expect(actionAllowedInState("LOCKED", "subscription.manage")).toBe(true);
+    expect(actionAllowedInState("PENDING_APPROVAL", "booking.handle")).toBe(true); // unchanged: editable state
+    expect(actionAllowedInState("REJECTED", "booking.handle")).toBe(false);
   });
 });

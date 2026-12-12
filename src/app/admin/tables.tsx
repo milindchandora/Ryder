@@ -6,13 +6,15 @@ import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { formatIstDate, formatIstDateTime, formatIstTime } from "@/lib/time";
 import { TD, Table } from "./ui";
+import { SuspendButton } from "./suspend-button";
+import { restoreVehicleAction, suspendVehicleAction } from "./actions";
 
-const VEHICLE_STATUS: Record<string, string> = { ACTIVE: "Active", INACTIVE: "Inactive", MAINTENANCE: "Maintenance" };
+const VEHICLE_STATUS: Record<string, string> = { ACTIVE: "Active", INACTIVE: "Inactive", MAINTENANCE: "Maintenance", SUSPENDED: "Suspended" };
 
 export function VehiclesTable({ rows, showShop = true }: { rows: Awaited<ReturnType<typeof listVehicles>>; showShop?: boolean }) {
   return (
     <Table
-      head={["Number", "Vehicle", ...(showShop ? ["Shop"] : []), "Hourly", "24 h", "Fee", "Min", "Deposit", "Status", ""]}
+      head={["Number", "Vehicle", ...(showShop ? ["Shop"] : []), "Hourly", "24 h", "Fee", "Min", "Deposit", "Status", "", ""]}
       empty={rows.length ? undefined : "No vehicles match."}
     >
       {rows.map((v) => (
@@ -34,13 +36,25 @@ export function VehiclesTable({ rows, showShop = true }: { rows: Awaited<ReturnT
           <td className={`${TD} tabular-nums`}>{v.minDurationHours} h</td>
           <td className={`${TD} tabular-nums`}>{v.depositKind === "DOCUMENT" ? "Document" : formatPaise(v.securityDepositPaise)}</td>
           <td className={TD}>
-            <span className={v.status === "ACTIVE" ? "" : "text-amber-700"}>{VEHICLE_STATUS[v.status] ?? v.status}</span>
+            <span className={v.status === "SUSPENDED" ? "font-medium text-red-700" : v.status === "ACTIVE" ? "" : "text-amber-700"} title={v.suspendedReason ?? undefined}>
+              {VEHICLE_STATUS[v.status] ?? v.status}
+            </span>
+            {v.suspendedReason && <div className="max-w-48 text-xs text-neutral-500">{v.suspendedReason}</div>}
           </td>
           <td className={TD}>
             {/* Admin edits through the shop's own vehicle form: same checks (rent ≥ fee, D-06/D-31). */}
             <Link href={`/business/${v.businessId}/vehicles/${v.id}`} className="font-medium text-brand">
               Edit →
             </Link>
+          </td>
+          <td className={TD}>
+            <SuspendButton
+              compact
+              what={v.registrationNumber}
+              suspended={v.status === "SUSPENDED"}
+              suspend={suspendVehicleAction.bind(null, v.id)}
+              restore={restoreVehicleAction.bind(null, v.id)}
+            />
           </td>
         </tr>
       ))}

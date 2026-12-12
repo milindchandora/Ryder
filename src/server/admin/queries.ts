@@ -151,6 +151,8 @@ export async function getShopForAdmin(db: DbOrTx, businessId: string, now: Date)
       approvedAt: businesses.approvedAt,
       trialEndsAt: businesses.trialEndsAt,
       paidUntil: businesses.paidUntil,
+      suspendedAt: businesses.suspendedAt,
+      suspendedReason: businesses.suspendedReason,
       planName: plans.name,
       area: branches.area,
       address: branches.address,
@@ -217,6 +219,7 @@ export async function listVehicles(db: DbOrTx, opts: { q?: string; businessId?: 
       depositKind: vehicles.depositKind,
       securityDepositPaise: vehicles.securityDepositPaise,
       status: vehicles.status,
+      suspendedReason: vehicles.suspendedReason,
     })
     .from(vehicles)
     .innerJoin(businesses, eq(businesses.id, vehicles.businessId))

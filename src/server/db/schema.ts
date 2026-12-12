@@ -138,6 +138,9 @@ export const businesses = pgTable("businesses", {
   /** Phase 6 (D-48): the plan last paid for, and the end of the last paid month. Null until the first payment. */
   planId: uuid("plan_id").references(() => plans.id),
   paidUntil: tsz("paid_until"),
+  /** D-55: set while a RYDER admin has suspended the shop; the reason is shown to the owner. */
+  suspendedAt: tsz("suspended_at"),
+  suspendedReason: text("suspended_reason"),
   createdAt: createdAt(),
 });
 
@@ -237,7 +240,8 @@ export const openingHours = pgTable(
   ],
 );
 
-export const vehicleStatus = pgEnum("vehicle_status", ["ACTIVE", "MAINTENANCE", "INACTIVE"]);
+/** SUSPENDED is set and lifted only by a RYDER admin (D-55); owners can't change it. */
+export const vehicleStatus = pgEnum("vehicle_status", ["ACTIVE", "MAINTENANCE", "INACTIVE", "SUSPENDED"]);
 
 /** D-42: the deposit is money (any amount, 0 = none) or a document left at the shop. */
 export const depositKind = pgEnum("deposit_kind", DEPOSIT_KINDS);
@@ -272,6 +276,8 @@ export const vehicles = pgTable(
     depositDocument: text("deposit_document"),
     /** Never means "booked" — availability is calculated (§7). */
     status: vehicleStatus("status").notNull().default("ACTIVE"),
+    /** D-55: why a RYDER admin suspended this vehicle (status SUSPENDED); shown to the owner. */
+    suspendedReason: text("suspended_reason"),
     createdAt: createdAt(),
     updatedAt: tsz("updated_at").notNull().defaultNow(),
   },

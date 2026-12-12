@@ -13,7 +13,7 @@ import { BUTTON } from "@/components/styles";
 import { photoUrl } from "@/server/integrations/storage";
 import { formatPaise } from "@/lib/money";
 import { addPhotoAction, removePhotoAction, setVehicleStatusAction, updateVehicleAction } from "@/app/business/actions";
-import { VEHICLE_STATUS_LABEL, VehicleFields } from "../vehicle-fields";
+import { VEHICLE_STATUS_LABEL, VEHICLE_STATUS_TEXT, VehicleFields } from "../vehicle-fields";
 import { PhotoUpload } from "./photo-upload";
 
 type Props = {
@@ -91,15 +91,21 @@ async function VehicleDetail({ params, searchParams }: Props) {
       {canEdit ? (
         <>
           <Card title="Status">
-            <ActionForm action={setVehicleStatusAction.bind(null, businessId, vehicleId)} submitLabel="Update status" className="flex flex-wrap items-center gap-3">
-              <select name="status" defaultValue={v.status} className={`${inputClass} !w-48`}>
-                {Object.entries(VEHICLE_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </ActionForm>
+            {v.status === "SUSPENDED" ? (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+                Suspended by RYDER{v.suspendedReason ? `: ${v.suspendedReason}` : ""}. It isn&apos;t listed. Contact RYDER support.
+              </p>
+            ) : (
+              <ActionForm action={setVehicleStatusAction.bind(null, businessId, vehicleId)} submitLabel="Update status" className="flex flex-wrap items-center gap-3">
+                <select name="status" defaultValue={v.status} className={`${inputClass} !w-48`}>
+                  {Object.entries(VEHICLE_STATUS_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </ActionForm>
+            )}
             <p className="text-xs text-neutral-500">Only active vehicles can be booked. Use Maintenance when it&apos;s in the garage.</p>
           </Card>
           <Card title="Details and prices">
@@ -124,7 +130,7 @@ async function VehicleDetail({ params, searchParams }: Props) {
       ) : (
         <Card title={title}>
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div>Status: {VEHICLE_STATUS_LABEL[v.status]}</div>
+            <div>Status: {VEHICLE_STATUS_TEXT[v.status]}</div>
             <div>Hourly: {formatPaise(v.hourlyPricePaise)}</div>
             <div>24 hours: {formatPaise(v.dayPricePaise)}</div>
             <div>Minimum: {v.minDurationHours} h</div>

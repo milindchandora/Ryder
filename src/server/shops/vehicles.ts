@@ -238,6 +238,7 @@ export async function setVehicleStatus(db: Db, businessId: string, vehicleId: st
       .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
       .limit(1);
     if (!v) return fail("Vehicle not found.");
+    if (v.status === "SUSPENDED") return fail("RYDER has suspended this vehicle. Contact RYDER support.");
     // §11: switching a vehicle on must fit the plan's ACTIVE limit.
     if (status === "ACTIVE" && v.status !== "ACTIVE") {
       const full = await checkVehicleRoom(tx, businessId, 1, now);
