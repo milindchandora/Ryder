@@ -42,7 +42,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 247 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 248 tests: unit + integration against a real PostgreSQL database
 npm run verify:roles    # HTTP checks: each role can open only its own pages
 ```
 

@@ -23,6 +23,7 @@ import { directionsUrl } from "@/server/domain/shop/maps";
 import { describeLateCharge } from "@/server/domain/pricing/late";
 import type { PaymentGateway } from "@/server/integrations/razorpay";
 import type { Clock } from "@/lib/time";
+import { payoutHoldUntil } from "@/server/domain/booking/payout";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DbOrTx = Db | Tx;
@@ -118,11 +119,22 @@ export async function paymentFor(db: DbOrTx, bookingId: string) {
 
 // ─── Shop payouts (D-35) ──────────────────────────────────────────────────────
 
-/** Passes the captured reservation fee to the shop. Simulated until Razorpay Route is active. */
+/**
+ * Passes the captured reservation fee to the shop, held until pickup (D-57). Simulated until Razorpay Route is
+ * active (D-35). TODO(D-35): the Route version creates the transfer with on_hold: true and
+ * on_hold_until = onHoldUntil (Unix seconds).
+ */
 export async function transferToShop(tx: Tx, booking: Booking, now: Date) {
   await tx
     .insert(shopTransfers)
-    .values({ bookingId: booking.id, businessId: booking.businessId, amountPaise: booking.reservationFeePaise, mode: "SIMULATED", transferredAt: now })
+    .values({
+      bookingId: booking.id,
+      businessId: booking.businessId,
+      amountPaise: booking.reservationFeePaise,
+      mode: "SIMULATED",
+      transferredAt: now,
+      onHoldUntil: payoutHoldUntil(booking.startAt, now),
+    })
     .onConflictDoNothing();
 }
 

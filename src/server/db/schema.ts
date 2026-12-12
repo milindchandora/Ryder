@@ -526,6 +526,8 @@ export const shopTransfers = pgTable("shop_transfers", {
   mode: transferMode("mode").notNull(),
   externalId: text("external_id"),
   transferredAt: tsz("transferred_at").notNull(),
+  /** D-57: Razorpay holds the shop's share until the booking's pickup time, so a RYDER cancellation can always reverse it. */
+  onHoldUntil: tsz("on_hold_until"),
   reversedAt: tsz("reversed_at"),
 });
 

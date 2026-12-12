@@ -1,0 +1,1 @@
+ALTER TABLE "shop_transfers" ADD COLUMN "on_hold_until" timestamp with time zone;

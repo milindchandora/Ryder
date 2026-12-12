@@ -386,7 +386,9 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
     const pay = async (id: string) => (await db.select().from(payments).where(eq(payments.bookingId, id)))[0];
     expect(await status(confirmed)).toBe("CANCELLED_BY_PLATFORM");
     expect((await pay(confirmed)).status).toBe("REFUNDED");
-    expect((await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, confirmed)))[0].reversedAt).not.toBeNull();
+    const [transfer] = await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, confirmed));
+    expect(transfer.reversedAt).not.toBeNull();
+    expect(transfer.onHoldUntil).toEqual(at("2026-12-10", 12)); // D-57: held until its pickup time
     expect(await status(waiting)).toBe("CANCELLED_BY_PLATFORM");
     expect((await pay(waiting)).status).toBe("RELEASED");
     expect(await status(out)).toBe("ACTIVE");
