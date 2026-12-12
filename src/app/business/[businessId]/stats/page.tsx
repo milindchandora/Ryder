@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireShopAccess } from "@/server/auth/dal";
 import { db } from "@/server/db";
-import { leastRented, rankVehicles } from "@/server/domain/export/report";
+import { rankVehicles } from "@/server/domain/export/report";
 import { loadShopReport, type ExportRange } from "@/server/export/bookings";
 import { addIstDays, formatIstDate, istDateHourToUtc, istDateOf, systemClock, type IstDate } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
@@ -44,7 +44,6 @@ async function Stats({ params, searchParams }: Props) {
   const range = rangeFor(period, istDateOf(systemClock()));
   const { report } = await loadShopReport(db, businessId, range);
   const ranked = rankVehicles(report.sections);
-  const weak = leastRented(ranked, report.busyPercent);
 
   return (
     <div className="mx-auto max-w-md space-y-4">
@@ -86,9 +85,7 @@ async function Stats({ params, searchParams }: Props) {
             {ranked.map((s, i) => (
               <li key={s.vehicle.id} className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3">
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-extrabold ${
-                    i === 0 && s.money.rentPaise > 0 ? "bg-amber-100 text-amber-800" : "bg-neutral-100 text-neutral-600"
-                  }`}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 font-extrabold text-brand"
                 >
                   {i + 1}
                 </span>
@@ -105,7 +102,7 @@ async function Stats({ params, searchParams }: Props) {
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-neutral-100" aria-hidden>
                     <div
-                      className={`h-full rounded-full ${weak?.vehicle.id === s.vehicle.id ? "bg-amber-500" : "bg-brand"}`}
+                      className="h-full rounded-full bg-brand"
                       style={{ width: `${s.busyPercent ?? 0}%` }}
                     />
                   </div>
@@ -114,15 +111,6 @@ async function Stats({ params, searchParams }: Props) {
             ))}
           </ol>
         </>
-      )}
-
-      {weak && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          <strong>
-            {weak.vehicle.label} ({weak.vehicle.registrationNumber}) is rented least.
-          </strong>{" "}
-          Try a lower hourly price, or check its photos.
-        </p>
       )}
 
       <p className="text-xs text-neutral-500">

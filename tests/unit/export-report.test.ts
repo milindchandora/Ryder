@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBookingReport, isListed, leastRented, openHoursInRange, rankVehicles, type ReportBooking } from "@/server/domain/export/report";
+import { buildBookingReport, isListed, openHoursInRange, rankVehicles, type ReportBooking } from "@/server/domain/export/report";
 
 const d = (iso: string) => new Date(iso);
 const base: ReportBooking = {
@@ -88,7 +88,7 @@ describe("booking report (§12)", () => {
     expect(openHoursInRange([{ weekday: 1 }, { weekday: 2 }, { weekday: 0 }], minutes)).toBe(26);
   });
 
-  it("stats: vehicles ranked by rent, inactive ones without bookings left out; the least rented one is pointed out", () => {
+  it("stats: vehicles ranked by rent, inactive ones without bookings left out", () => {
     const fleet = [
       { id: "v1", label: "Activa", registrationNumber: "A1", terms: "", active: true },
       { id: "v2", label: "Jupiter", registrationNumber: "A2", terms: "", active: true },
@@ -107,9 +107,5 @@ describe("booking report (§12)", () => {
     const ranked = rankVehicles(r.sections);
     expect(ranked.map((s) => s.vehicle.id)).toEqual(["v1", "v2", "v3"]); // ₹960, ₹600, ₹0; v4 inactive, no bookings
     expect(r.busyPercent).toBe(16); // 26 h of 4 vehicles × 40 h
-    expect(leastRented(ranked, r.busyPercent)?.vehicle.id).toBe("v3"); // 0% < half of 16%
-    expect(leastRented(ranked.slice(0, 2), r.busyPercent)).toBeNull(); // v2 at 25% isn't below half
-    expect(leastRented(ranked, 0)).toBeNull(); // nothing rented: no tip
-    expect(leastRented(ranked.slice(0, 1), r.busyPercent)).toBeNull(); // one vehicle: nothing to compare
   });
 });

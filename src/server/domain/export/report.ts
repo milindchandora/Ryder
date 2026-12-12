@@ -165,16 +165,6 @@ export function rankVehicles(sections: VehicleSection[]): VehicleSection[] {
     .sort((a, b) => b.money.rentPaise - a.money.rentPaise || b.counted - a.counted || b.hours - a.hours);
 }
 
-/**
- * The vehicle worth a look: the least busy of the ranked ones, when there are at least two and it was busy less
- * than half as much as the shop as a whole. Null when nothing stands out (or nothing was rented at all).
- */
-export function leastRented(ranked: VehicleSection[], shopBusyPercent: number | null): VehicleSection | null {
-  if (ranked.length < 2 || !shopBusyPercent) return null;
-  const last = ranked.reduce((min, s) => ((s.busyPercent ?? 0) < (min.busyPercent ?? 0) ? s : min));
-  return (last.busyPercent ?? 0) * 2 < shopBusyPercent ? last : null;
-}
-
 /** Hours the shop is open from `fromDay` to `toDay` (inclusive), given minutes open per weekday (0 = Sunday). */
 export function openHoursInRange(days: { weekday: number }[], minutesByWeekday: Map<number, number>): number {
   return days.reduce((n, d) => n + (minutesByWeekday.get(d.weekday) ?? 0), 0) / 60;
