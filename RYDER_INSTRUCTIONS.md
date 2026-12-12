@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 12 · Last updated: 2026-12-12
+> Version 13 · Last updated: 2026-12-12
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -134,6 +134,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-51 | 2026-12-12 | **The free trial has the largest plan's vehicle limit** (50 today, read from the Plan rows), so new owners get used to every part of RYDER. Answers OQ-7. A month paid ahead during the trial doesn't shrink it. |
 | D-52 | 2026-12-12 | **Booking PDF: one file for every vehicle, by date range** (owner's choice of layout). The owner picks a range (quick picks: this month, last month, last 7 days; any From–To, up to 366 days) and downloads an A4 landscape PDF: **page 1** has the totals (bookings served, total rent, fees paid online, balance at the shop after wait discounts, late charges collected), **one row per vehicle** (bookings, hours rented, money, how busy it was: hours rented ÷ hours the shop was open) and the number of bookings per status; **then each vehicle** with its own bookings table and subtotal. A booking belongs to the range by its pickup day (IST). Listed: every booking that reached the shop; left out: checkouts still being paid and ones that expired unpaid. Money counts only confirmed, picked-up and completed bookings; declined, missed and cancelled ones are listed with their status (fee refunded). Owner and admin only, in every shop state including `LOCKED` (D-22). No vehicle or status filter, to keep it simple (§12's filters dropped). Large ranges are generated straight away for now; background generation + SMS link (§12) comes later. |
 | D-53 | 2026-12-12 | **Booking PDF by day, and basic stats.** (1) The booking PDF (D-52) gets a **day-by-day part** after page 1: each day that had bookings, with its opening hours, lists **all** its bookings in pickup order whatever the vehicle (time, vehicle and number, customer and phone, hours, status, rent, fee, balance, late charge) and a day total; the vehicle-by-vehicle part follows. A "Today" quick pick is added to the download screen. (2) **Stats page** for owners and admins (not staff: it shows money; closed while locked), layout chosen by the owner: period Today / 7 days / 30 days / This month; a total-rent card (bookings served, paid online, at the shop, late); **vehicles ranked by rent**, each with bookings and busy %. **No tips or advice** on the page (owner's choice): just the numbers. Same rules as the PDF, so both always agree. |
+| D-54 | 2026-12-12 | **Admin panel: sidebar console** (layout A, owner's choice). `/admin` has a sidebar: **Overview** (shops by state, active vehicles, accounts, this month's subscriptions, served bookings and rent), **Approvals** (count on the menu), **Shops** (filter by state, search name/area/phone; plan, active vehicles / limit, 30-day bookings and rent; each shop opens a page with Overview + settings, Vehicles, Bookings, Subscription), **Vehicles** (search number/model/shop; Edit opens the shop's own vehicle form, so the rent ≥ fee checks are the same), **Customers** (search name/phone; bookings and shop roles), **Bookings** (search booking #, phone, vehicle number, shop; filter by status; unpaid checkouts left out), **Plans** (edit and add, OQ-1). **Plan edits never hurt a shop:** a new price counts for payments from now on; a vehicle limit can go up, never down; the largest plan can't be taken off sale (the trial uses its limit, D-51) until a bigger one exists; one plan always stays on sale. Lists show up to 200 rows; search narrows them. Suspending shops/vehicles comes next (needs refunds, §10.5). |
 
 ---
 
@@ -141,7 +142,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 
 | ID | Question | Default until decided |
 |---|---|---|
-| OQ-1 | Subscription tiers above 50 vehicles? | Admin can add tiers; none seeded |
+| OQ-1 | Subscription tiers above 50 vehicles? | Admin can add tiers (Admin → Plans, D-54); none seeded |
 | OQ-2 | **Data retention:** how long does RYDER keep a locked shop's data (including its customers' names and phone numbers) before deleting it? | Keep indefinitely; set a period before launch (e.g. delete customer personal data after 12 months locked) |
 | OQ-4 | If the shop's Razorpay share was already paid out to its bank before a lock-refund, how is it recovered? | Refund the customer first; admin is alerted to recover the amount from the shop |
 | OQ-5 | Cancellation / no-show policy | Added later (D-17) |

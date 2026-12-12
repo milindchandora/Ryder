@@ -94,11 +94,30 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["owner", `${b}/staff`, "Add staff", null],
     ["admin", "/admin", "Platform overview", null],
     ["admin", "/admin", "Vadodara", null],
-    ["admin", "/admin", "₹2,000", null], // React splits "Pro · up to 50" into separate text nodes
-    ["admin", "/admin", "Demo Rentals", null],
-    ["admin", "/admin", "Shop settings", null],
-    ["admin", "/admin", "How bookings are confirmed", null],
-    ["admin", "/admin", "Open for bookings", null],
+    ["admin", "/admin", "/admin/approvals", null], // sidebar (layout A, Phase 7)
+    ["admin", "/admin/shops", "Demo Rentals", null],
+    ["admin", "/admin/shops?q=zzzz-no-such-shop", "No shops match.", "Demo Rentals"],
+    ["admin", `/admin/shops/${shop}`, "Open shop dashboard", null],
+    ["admin", `/admin/shops/${shop}`, "Shop settings", null],
+    ["admin", `/admin/shops/${shop}`, "How bookings are confirmed", null],
+    ["admin", `/admin/shops/${shop}`, "Open for bookings", null],
+    ["admin", `/admin/shops/${shop}?tab=vehicles`, "Activa", null],
+    ["admin", `/admin/shops/${shop}?tab=subscription`, "Subscription page", null],
+    ["admin", "/admin/vehicles", "Activa", null],
+    ["admin", "/admin/customers", "Shop role", null],
+    ["admin", "/admin/bookings", "newest pickup first", null],
+    ["admin", "/admin/plans", "₹2,000", null],
+    ["admin", "/admin/plans", "Add a plan", null],
+    ["admin", "/admin/approvals", "Approvals", null],
+    // Every admin page is admins only.
+    ...(["/admin/approvals", "/admin/shops", `/admin/shops/${shop}`, "/admin/vehicles", "/admin/customers", "/admin/bookings", "/admin/plans"] as const).flatMap(
+      (page): Check[] => [
+        ["owner", page, null, "Platform overview"],
+        ["staff", page, null, "Add a plan"],
+        ["customer", page, null, "Shop role"],
+        ["guest", page, "/login?next=%2Fadmin", "Demo Rentals"],
+      ],
+    ),
     ["admin", `${b}/profile`, "Opening hours", null],
     // Header links (§6, D-44): admins don't rent; shop people see their shop first.
     ["admin", "/admin", null, "My bookings"],
