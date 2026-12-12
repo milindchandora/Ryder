@@ -1,15 +1,16 @@
 /**
  * The booking PDF (§12), A4 landscape, in the layout the owner chose (2026-12-12): page 1 totals, one row per
- * vehicle and status counts; then every vehicle with its own bookings table and subtotal.
+ * vehicle and status counts; then day by day, every booking of the day in pickup order whatever the vehicle
+ * (added 2026-12-12); then every vehicle with its own bookings table and subtotal.
  * Times in IST, 24-hour; amounts in ₹ (Noto Sans, because the PDF's built-in fonts have no ₹ sign).
  */
 import path from "node:path";
 import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer, type Styles } from "@react-pdf/renderer";
 import { formatPaise } from "@/lib/money";
 import { formatPhone, type E164Phone } from "@/lib/phone";
-import { formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc } from "@/lib/time";
+import { formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc, istWeekday } from "@/lib/time";
 import type { BookingStatus } from "@/server/domain/booking/lifecycle";
-import { bookingMoney, counts, type Money, type ReportBooking } from "@/server/domain/export/report";
+import { bookingMoney, counts, type Money, type ReportBooking, type ReportVehicle } from "@/server/domain/export/report";
 import type { ShopReport } from "./bookings";
 
 const FONTS = path.join(process.cwd(), "src", "server", "export", "fonts");
@@ -40,6 +41,7 @@ const s = StyleSheet.create({
   cell: { paddingVertical: 3, paddingHorizontal: 4 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
   chip: { borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 6 },
+  part: { fontSize: 13, fontWeight: 700, color: TEAL, marginBottom: 2 },
   vehicle: { flexDirection: "row", justifyContent: "space-between", backgroundColor: "#f0fdfa", borderLeftWidth: 3, borderLeftColor: TEAL, paddingVertical: 4, paddingHorizontal: 6, marginTop: 10 },
   foot: { position: "absolute", left: 30, right: 30, bottom: 14, flexDirection: "row", justifyContent: "space-between", color: "#94a3b8", fontSize: 7 },
 });
@@ -108,6 +110,38 @@ function bookingRow(b: ReportBooking): string[] {
   ];
 }
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const DAY_COLS: Col[] = [
+  { title: "Time", width: 10 },
+  { title: "Vehicle", width: 15 },
+  { title: "Number", width: 9.5 },
+  { title: "Customer", width: 11 },
+  { title: "Phone", width: 10.5 },
+  { title: "Hours", width: 5, right: true },
+  { title: "Status", width: 11 },
+  { title: "Rent", width: 7, right: true },
+  { title: "Fee paid", width: 7, right: true },
+  { title: "Balance", width: 7, right: true },
+  { title: "Late", width: 7, right: true },
+];
+
+function dayRow(b: ReportBooking, vehicle: ReportVehicle | undefined): string[] {
+  const sameDay = formatIstDate(b.startAt) === formatIstDate(b.endAt);
+  const m = bookingMoney(b);
+  return [
+    `${formatIstTime(b.startAt)}–${sameDay ? formatIstTime(b.endAt) : formatIstDateTime(b.endAt)}`,
+    vehicle?.label ?? "—",
+    vehicle?.registrationNumber ?? "—",
+    b.customerName ?? "—",
+    formatPhone(b.customerPhone as E164Phone),
+    `${b.hours} h`,
+    STATUS_TEXT[b.status],
+    counts(b) ? rupees(b.rentPaise) : `(${rupees(b.rentPaise)})`,
+    ...moneyCells(m).slice(1),
+  ];
+}
+
 export function BookingPdf({ data, generatedAt }: { data: ShopReport; generatedAt: Date }) {
   const { report, range } = data;
   const rangeText =
@@ -115,6 +149,7 @@ export function BookingPdf({ data, generatedAt }: { data: ShopReport; generatedA
       ? formatIstDate(istDateHourToUtc(range.from, 12))
       : `${formatIstDate(istDateHourToUtc(range.from, 12))} – ${formatIstDate(istDateHourToUtc(range.to, 12))}`;
   const busy = (p: number | null) => (p === null ? "—" : `${p}%`);
+  const vehicleById = new Map(report.sections.map((x) => [x.vehicle.id, x.vehicle]));
 
   return (
     <Document title={`${data.shopName} bookings ${rangeText}`} author="RYDER">
@@ -186,10 +221,34 @@ export function BookingPdf({ data, generatedAt }: { data: ShopReport; generatedA
           rented ÷ hours the shop was open in this range.
         </Text>
 
+        {report.days.map((d, i) => {
+          const noon = istDateHourToUtc(d.date, 12);
+          const open = data.hoursByWeekday[istWeekday(noon)];
+          return (
+            <View key={d.date} break={i === 0}>
+              {i === 0 && <Text style={s.part}>Day by day</Text>}
+              <View style={s.vehicle} wrap={false} minPresenceAhead={40}>
+                <Text style={{ fontWeight: 700, fontSize: 9 }}>
+                  {WEEKDAYS[istWeekday(noon)]}, {formatIstDate(noon)}
+                </Text>
+                <Text style={s.muted}>
+                  {open ? `Open ${open}` : "Closed"} · {plural(d.bookings.length, "booking")}
+                </Text>
+              </View>
+              <Table
+                cols={DAY_COLS}
+                rows={d.bookings.map((b) => dayRow(b, vehicleById.get(b.vehicleId)))}
+                total={["Day total", "", "", "", "", `${d.hours} h`, `${d.counted} served`, ...moneyCells(d.money)]}
+              />
+            </View>
+          );
+        })}
+
         {report.sections
           .filter((x) => x.bookings.length > 0)
           .map((x, i) => (
             <View key={x.vehicle.id} break={i === 0}>
+              {i === 0 && <Text style={s.part}>Vehicle by vehicle</Text>}
               <View style={s.vehicle} wrap={false}>
                 <Text style={{ fontWeight: 700, fontSize: 9 }}>
                   {x.vehicle.label} · {x.vehicle.registrationNumber}

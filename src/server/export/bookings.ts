@@ -59,7 +59,15 @@ export async function countExportBookings(db: DbOrTx, businessId: string, range:
   return (await loadBookings(db, businessId, range)).filter(isListed).length;
 }
 
-export type ShopReport = { shopName: string; range: ExportRange; report: BookingReport };
+export type ShopReport = {
+  shopName: string;
+  range: ExportRange;
+  report: BookingReport;
+  /** Opening hours per weekday (0 = Sunday) for the day-by-day headings, e.g. "08:00–21:00"; missing = closed. */
+  hoursByWeekday: Record<number, string>;
+};
+
+const hhmm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
 export async function loadShopReport(db: DbOrTx, businessId: string, range: ExportRange): Promise<ShopReport> {
   const [shop] = await db.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, businessId)).limit(1);
@@ -75,11 +83,14 @@ export async function loadShopReport(db: DbOrTx, businessId: string, range: Expo
   return {
     shopName: shop?.name ?? "",
     range,
+    // 1440 is midnight at the end of the day (D-41), written 00:00 like everywhere else.
+    hoursByWeekday: Object.fromEntries(hours.map((h) => [h.weekday, `${hhmm(h.openMinute)}–${hhmm(h.closeMinute % 1440)}`])),
     report: buildBookingReport({
       vehicles: fleet.map((v) => ({
         id: v.id,
         label: `${v.brand} ${v.model}`,
         registrationNumber: v.registrationNumber,
+        active: v.status === "ACTIVE",
         terms: [
           `${formatPaise(v.hourlyPricePaise)}/h`,
           `${formatPaise(v.dayPricePaise)} per 24 h`,

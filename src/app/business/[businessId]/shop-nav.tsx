@@ -20,6 +20,7 @@ export function ShopNav({ businessId, ownerTools, closed }: { businessId: string
       ? [
           { href: `${base}/profile`, label: "Profile & settings" },
           { href: `${base}/staff`, label: "Staff" },
+          { href: `${base}/stats`, label: "Stats" },
           subscription,
           pdf,
         ]

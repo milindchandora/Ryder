@@ -168,3 +168,14 @@ describe("booking PDF permission (§6, D-22)", () => {
     expect(openWhenClosed("vehicle.edit")).toBe(false);
   });
 });
+
+describe("stats permission (§6, §14)", () => {
+  it("owners and admins see stats, staff don't (it shows money); a locked shop doesn't open it", () => {
+    expect(can("OWNER", "stats.view")).toBe(true);
+    expect(can("ADMIN", "stats.view")).toBe(true);
+    expect(can("STAFF", "stats.view")).toBe(false);
+    expect(actionAllowedInState("ACTIVE", "stats.view")).toBe(true);
+    expect(actionAllowedInState("LOCKED", "stats.view")).toBe(false);
+    expect(openWhenClosed("stats.view")).toBe(false);
+  });
+});

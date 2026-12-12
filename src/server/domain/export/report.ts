@@ -10,7 +10,10 @@
  * - Money counts only for bookings the shop serves: CONFIRMED, ACTIVE, COMPLETED. Declined, missed and
  *   cancelled ones are listed with their status; their fee went back to the customer.
  * - Busy = hours of counted bookings ÷ hours the shop was open in the range, per vehicle.
+ * - Added 2026-12-12 at the owner's request: a day-by-day part, where each IST day with bookings lists all of
+ *   them in pickup order, whatever the vehicle, with a subtotal for the day.
  */
+import { istDateOf, type IstDate } from "@/lib/time";
 import type { BookingStatus } from "@/server/domain/booking/lifecycle";
 
 export type ReportBooking = {
@@ -30,7 +33,14 @@ export type ReportBooking = {
   lateChargeCollectedPaise: number | null;
 };
 
-export type ReportVehicle = { id: string; label: string; registrationNumber: string; terms: string };
+export type ReportVehicle = {
+  id: string;
+  label: string;
+  registrationNumber: string;
+  terms: string;
+  /** Status ACTIVE (listed for customers). Stats rank only these, plus any vehicle with bookings in the range. */
+  active?: boolean;
+};
 
 export type Money = { rentPaise: number; feePaise: number; balancePaise: number; latePaise: number };
 
@@ -44,8 +54,18 @@ export type VehicleSection = {
   money: Money;
 };
 
+export type DaySection = {
+  date: IstDate;
+  /** Every listed booking picked up that day, in pickup order. */
+  bookings: ReportBooking[];
+  counted: number;
+  hours: number;
+  money: Money;
+};
+
 export type BookingReport = {
   sections: VehicleSection[];
+  days: DaySection[];
   listed: number;
   counted: number;
   hours: number;
@@ -111,8 +131,21 @@ export function buildBookingReport(input: {
     };
   });
   const hours = sections.reduce((n, s) => n + s.hours, 0);
+  const days: DaySection[] = [];
+  for (const b of listed) {
+    const date = istDateOf(b.startAt);
+    let day = days[days.length - 1];
+    if (!day || day.date !== date) days.push((day = { date, bookings: [], counted: 0, hours: 0, money: ZERO }));
+    day.bookings.push(b);
+    if (counts(b)) {
+      day.counted += 1;
+      day.hours += b.hours;
+    }
+    day.money = add(day.money, bookingMoney(b));
+  }
   return {
     sections,
+    days,
     listed: listed.length,
     counted: sections.reduce((n, s) => n + s.counted, 0),
     hours,
@@ -120,6 +153,26 @@ export function buildBookingReport(input: {
     money: sections.map((s) => s.money).reduce(add, ZERO),
     statusCounts: STATUS_ORDER.map((status) => ({ status, count: listed.filter((b) => b.status === status).length })).filter((s) => s.count > 0),
   };
+}
+
+/**
+ * Stats page (§14, idea 3 chosen 2026-12-12): vehicles best first, by rent earned, then bookings, then busy.
+ * Leaves out vehicles that aren't ACTIVE unless they had bookings in the range.
+ */
+export function rankVehicles(sections: VehicleSection[]): VehicleSection[] {
+  return sections
+    .filter((s) => s.vehicle.active !== false || s.bookings.length > 0)
+    .sort((a, b) => b.money.rentPaise - a.money.rentPaise || b.counted - a.counted || b.hours - a.hours);
+}
+
+/**
+ * The vehicle worth a look: the least busy of the ranked ones, when there are at least two and it was busy less
+ * than half as much as the shop as a whole. Null when nothing stands out (or nothing was rented at all).
+ */
+export function leastRented(ranked: VehicleSection[], shopBusyPercent: number | null): VehicleSection | null {
+  if (ranked.length < 2 || !shopBusyPercent) return null;
+  const last = ranked.reduce((min, s) => ((s.busyPercent ?? 0) < (min.busyPercent ?? 0) ? s : min));
+  return (last.busyPercent ?? 0) * 2 < shopBusyPercent ? last : null;
 }
 
 /** Hours the shop is open from `fromDay` to `toDay` (inclusive), given minutes open per weekday (0 = Sunday). */

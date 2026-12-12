@@ -18,7 +18,8 @@ export type ShopAction =
   | "staff.manage"
   | "acceptMode.set"
   | "subscription.manage" // see the plan, pay for a month (D-48)
-  | "export.pdf"; // download the booking PDF (§12, D-23)
+  | "export.pdf" // download the booking PDF (§12, D-23)
+  | "stats.view"; // basic stats: money, bookings, busy % per vehicle (§14)
 
 const OWNER_ACTIONS: ShopAction[] = [
   "shop.view",
@@ -33,6 +34,7 @@ const OWNER_ACTIONS: ShopAction[] = [
   "acceptMode.set", // D-47: owners choose automatic or manual themselves
   "subscription.manage",
   "export.pdf",
+  "stats.view", // shows money, so owners and admins only, like the PDF
 ];
 
 const ALLOWED: Record<ShopRole, readonly ShopAction[]> = {

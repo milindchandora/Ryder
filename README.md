@@ -4,7 +4,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–4 and 6 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), and shop subscriptions. Phase 5, the mobile-first customer website, is built and waiting for its on-phone check; Phase 7 (PDF export, stats, admin) is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–4 and 6 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), and shop subscriptions. Phase 5, the mobile-first customer website, is built and waiting for its on-phone check; Phase 7 is in progress: the booking PDF and shop stats are done, the admin panel is next. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -12,7 +12,7 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every vehicle and its bookings (also while locked) |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every day and every vehicle with its bookings (also while locked) · stats: rent earned and vehicles ranked by money and how busy they were |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · choose whether each shop confirms bookings by hand or automatically · view and correct any shop |
@@ -42,7 +42,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 220 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 229 tests: unit + integration against a real PostgreSQL database
 npm run verify:roles    # HTTP checks: each role can open only its own pages
 ```
 

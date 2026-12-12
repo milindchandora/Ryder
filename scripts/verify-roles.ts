@@ -79,6 +79,13 @@ function checks(shop: string, demoBlockDay: string): Check[] {
     ["owner", `${b}/export/pdf?from=${demoBlockDay}&to=${demoBlockDay}`, "%PDF-", null],
     ["staff", `${b}/export/pdf?from=${demoBlockDay}&to=${demoBlockDay}`, null, "%PDF-"],
     ["guest", `${b}/export/pdf?from=${demoBlockDay}&to=${demoBlockDay}`, null, "%PDF-"],
+    // Phase 7: basic stats — owners and admins (shows money), never staff or customers.
+    ["owner", `${b}/stats`, "Your vehicles, best first", null],
+    ["owner", b, `${b}/stats`, null],
+    ["staff", b, null, `${b}/stats`],
+    ["staff", `${b}/stats`, null, "Your vehicles, best first"],
+    ["customer", `${b}/stats`, null, "Your vehicles, best first"],
+    ["admin", `${b}/stats?period=7d`, "Your vehicles, best first", null],
     ["owner", "/business", "Owner", "Register your shop"],
     ["owner", "/admin", null, "Platform overview"],
     ["owner", `${b}/vehicles`, "Add vehicle", null],
