@@ -141,6 +141,13 @@
       "when": 1797191457522,
       "tag": "0019_drop_booking_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797196808504,
+      "tag": "0020_cancellation_fees",
+      "breakpoints": true
     }
   ]
 }

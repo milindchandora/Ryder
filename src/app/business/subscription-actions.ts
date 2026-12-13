@@ -9,7 +9,19 @@ import { bookingDeps } from "@/server/bookings";
 import { processSubscriptionPayment, startBoosterPayment, startSubscriptionPayment } from "@/server/subscriptions/payments";
 import { getKeySecret, verifyCheckoutSignature } from "@/server/integrations/razorpay";
 
-type Started = { ok: true; orderId: string; amountPaise: number; keyId: string; planName: string; phone: string } | { ok: false; error: string };
+type Started =
+  | {
+      ok: true;
+      orderId: string;
+      amountPaise: number;
+      keyId: string;
+      planName: string;
+      phone: string;
+      /** A month only (D-62): the plan's own price and the cancellation fees added to it. */
+      planPaise?: number;
+      cancellationFees?: { count: number; totalPaise: number };
+    }
+  | { ok: false; error: string };
 
 /** "Pay" on a plan: creates a one-time Razorpay order for one month (D-48). Owner or admin only. */
 export async function startSubscriptionAction(businessId: string, planId: string): Promise<Started> {

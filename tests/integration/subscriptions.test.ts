@@ -63,7 +63,9 @@ class FakeGateway implements PaymentGateway {
   }
   pay(orderId: string, status: GatewayPayment["status"] = "authorized", amountPaise?: number) {
     const id = `pay_${++this.n}`;
-    this.payments.set(id, { id, orderId, status, amountPaise: amountPaise ?? this.orders.get(orderId)!.amountPaise });
+    const amount = amountPaise ?? this.orders.get(orderId)!.amountPaise;
+    // Razorpay's fee (2% + GST), as it reports it on the payment.
+    this.payments.set(id, { id, orderId, status, amountPaise: amount, feePaise: Math.ceil(amount * 0.0236) });
     return id;
   }
   async fetchPayment(id: string) {
@@ -416,6 +418,43 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
     // Running again refunds nothing twice.
     await advanceSubscriptions(deps);
     expect(gateway.refunds).toHaveLength(1);
+  });
+
+  it("D-62: Razorpay's fee on a refunded booking becomes the shop's cancellation fee, added once to its next month", async () => {
+    const { listCancellationFees, owedCancellationFees } = await import("@/server/subscriptions/cancellation-fees");
+    setNow("2026-12-09T04:50:00Z");
+    await db.update(businessSettings).set({ acceptMode: "AUTO" }).where(eq(businessSettings.businessId, businessId));
+    const second = await createVehicle(db, businessId, vehicleInput("GJ06SS0002"), t.clock());
+    if (!second.ok) throw new Error("setup");
+    const book = async (vid: string) => {
+      const c = await startCheckout(deps, { customerId, vehicleId: vid, start: at("2026-12-10", 12), end: at("2026-12-10", 15) });
+      if (!c.ok) throw new Error(c.error);
+      const [p] = await db.select().from(payments).where(eq(payments.bookingId, c.bookingId));
+      await processPayment(deps, gateway.pay(p.razorpayOrderId));
+      return c.bookingId;
+    };
+    const captured = await book(vehicleId); // AUTO: captured
+    await db.update(businessSettings).set({ acceptMode: "MANUAL" }).where(eq(businessSettings.businessId, businessId));
+    await book(second.vehicleId); // only authorized: released, so Razorpay takes no fee
+
+    await db.update(businesses).set({ trialEndsAt: new Date("2026-11-20T18:30:00Z") }).where(eq(businesses.id, businessId));
+    expect(await advanceSubscriptions(deps)).toMatchObject({ locked: 1, bookingsCancelled: 2 });
+    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 236 }); // 2.36% of ₹100
+    expect((await listCancellationFees(db, businessId)).map((f) => f.bookingId)).toEqual([captured]);
+    await advanceSubscriptions(deps); // running again adds nothing
+    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 236 });
+
+    // The locked shop recharges: the plan plus the fee, on its own line.
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    expect(o.cancellationFees).toEqual({ count: 1, totalPaise: 236 });
+    expect(o.amountPaise).toBe(o.planPaise + 236);
+    const [row] = await db.select().from(subscriptionPayments).where(eq(subscriptionPayments.razorpayOrderId, o.orderId));
+    expect(row.cancellationFeesPaise).toBe(236);
+    expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"))).toBe("PAID");
+    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 0, totalPaise: 0 });
+    expect((await listCancellationFees(db, businessId))[0].paidAt).not.toBeNull();
+    expect((await shop()).status).toBe("ACTIVE");
   });
 
   it("a refund that failed is retried on the next run", async () => {

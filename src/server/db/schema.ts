@@ -592,6 +592,8 @@ export const subscriptionPayments = pgTable(
     /** Set when paid: the month this payment covers. */
     periodStart: tsz("period_start"),
     periodEnd: tsz("period_end"),
+    /** D-62: part of `amount_paise` that pays the shop's cancellation fees (a MONTH only). */
+    cancellationFeesPaise: integer("cancellation_fees_paise").notNull().default(0),
     createdAt: createdAt(),
     paidAt: tsz("paid_at"),
   },
@@ -599,6 +601,35 @@ export const subscriptionPayments = pgTable(
     index("subscription_payments_business_idx").on(t.businessId, t.createdAt),
     check("subscription_payments_amount_positive", sql`${t.amountPaise} > 0`),
     check("subscription_payments_extra_positive", sql`${t.extraVehicles} IS NULL OR ${t.extraVehicles} > 0`),
+    check("subscription_payments_cancellation_fees", sql`${t.cancellationFeesPaise} >= 0 AND ${t.cancellationFeesPaise} <= ${t.amountPaise}`),
+  ],
+);
+
+/**
+ * D-62: Razorpay keeps its fee when RYDER refunds a captured reservation fee (a booking cancelled by RYDER).
+ * RYDER pays it at once and charges it back to the shop with its next monthly plan payment.
+ */
+export const cancellationFees = pgTable(
+  "cancellation_fees",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .unique()
+      .references(() => bookings.id),
+    /** Razorpay's fee on the refunded payment (GST included), as Razorpay reported it. */
+    amountPaise: integer("amount_paise").notNull(),
+    createdAt: createdAt(),
+    /** The monthly payment that paid it; null while the shop still owes it. */
+    subscriptionPaymentId: uuid("subscription_payment_id").references(() => subscriptionPayments.id),
+    paidAt: tsz("paid_at"),
+  },
+  (t) => [
+    index("cancellation_fees_owed_idx").on(t.businessId, t.createdAt).where(sql`${t.subscriptionPaymentId} IS NULL`),
+    check("cancellation_fees_amount_positive", sql`${t.amountPaise} > 0`),
   ],
 );
 

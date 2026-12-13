@@ -4,7 +4,7 @@
  * both from the checkout success callback and from the webhook, in whichever order they arrive.
  */
 import { and, eq } from "drizzle-orm";
-import { bookings, businessMembers, businessSettings, payments, users, vehicleOccupancy, vehicles } from "@/server/db/schema";
+import { bookings, businessMembers, cancellationFees, businessSettings, payments, users, vehicleOccupancy, vehicles } from "@/server/db/schema";
 import { createHold } from "@/server/availability/occupancy";
 import { SMS } from "@/server/integrations/sms/templates";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
@@ -239,15 +239,24 @@ export async function captureAndConfirm(
   return { ok: true };
 }
 
-/** Refund a captured reservation fee in full (§10.5) and take back the shop's transfer. Idempotent. */
+/**
+ * Refund a captured reservation fee in full (§10.5) and take back the shop's transfer. Idempotent.
+ * D-62: for a booking RYDER cancelled (lock or suspension), Razorpay keeps its fee on the payment; RYDER pays it
+ * and records it as the shop's cancellation fee, charged with the shop's next monthly plan payment.
+ */
 export async function refundCaptured(deps: BookingDeps, bookingId: string, reason: string): Promise<void> {
   const p = await paymentFor(deps.db, bookingId);
   if (!p?.razorpayPaymentId || p.status !== "CAPTURED") return;
+  const fee = (await deps.gateway.fetchPayment(p.razorpayPaymentId)).feePaise ?? 0;
   const { refundId } = await deps.gateway.refund(p.razorpayPaymentId, p.amountPaise, `refund_${p.id}`);
   const now = deps.clock();
   await deps.db.transaction(async (tx) => {
     await tx.update(payments).set({ status: "REFUNDED", refundId, refundedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
     await reverseShopTransfer(tx, bookingId, now);
+    const [b] = await tx.select({ status: bookings.status, businessId: bookings.businessId }).from(bookings).where(eq(bookings.id, bookingId));
+    if (b?.status === "CANCELLED_BY_PLATFORM" && fee > 0) {
+      await tx.insert(cancellationFees).values({ businessId: b.businessId, bookingId, amountPaise: fee, createdAt: now }).onConflictDoNothing();
+    }
   });
   console.info(`Refunded booking ${bookingId}: ${reason}`);
 }

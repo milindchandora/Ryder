@@ -142,11 +142,35 @@ export function PayPlanButton(props: {
                 <dt className="text-neutral-600">Vehicles</dt>
                 <dd className="text-right font-medium">up to {props.maxVehicles}</dd>
               </div>
+              {order.cancellationFees && order.cancellationFees.totalPaise > 0 && order.planPaise !== undefined && (
+                <>
+                  <div className="flex justify-between gap-3 border-t border-neutral-200 pt-1">
+                    <dt className="text-neutral-600">Plan, {next.days} days</dt>
+                    <dd className="text-right font-medium">{formatPaise(order.planPaise)}</dd>
+                  </div>
+                  {/* D-62: owner's choice: the cancellation fees are added here and clearly marked as such. */}
+                  <div className="-mx-2 flex justify-between gap-3 rounded-lg bg-amber-100 px-2 py-1 text-amber-950">
+                    <dt>
+                      Cancellation fees
+                      <span className="block text-xs">
+                        {order.cancellationFees.count} cancelled {order.cancellationFees.count === 1 ? "booking" : "bookings"}
+                      </span>
+                    </dt>
+                    <dd className="text-right font-semibold">{formatPaise(order.cancellationFees.totalPaise)}</dd>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between gap-3">
                 <dt className="text-neutral-600">To pay</dt>
                 <dd className="text-right font-semibold">{formatPaise(order.amountPaise)}</dd>
               </div>
             </dl>
+            {order.cancellationFees && order.cancellationFees.totalPaise > 0 && (
+              <p className="text-center text-xs text-amber-900">
+                Razorpay keeps its fee when RYDER cancels a paid booking and refunds the customer. RYDER paid it for you; it
+                is added to this month once. See &quot;Cancellation fees&quot; on this page.
+              </p>
+            )}
             <p className="text-center text-xs text-neutral-600">
               {props.switching
                 ? `Your current plan stays until it ends. ${props.planName} and its ${props.maxVehicles}-vehicle limit start on ${next.from}.`

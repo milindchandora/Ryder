@@ -2,7 +2,16 @@
 
 import { completeSubscriptionAction } from "@/app/business/subscription-actions";
 
-export type SubscriptionOrder = { orderId: string; amountPaise: number; keyId: string; planName: string; phone: string };
+export type SubscriptionOrder = {
+  orderId: string;
+  amountPaise: number;
+  keyId: string;
+  planName: string;
+  phone: string;
+  /** A month only (D-62): the plan's own price and the cancellation fees added to it. */
+  planPaise?: number;
+  cancellationFees?: { count: number; totalPaise: number };
+};
 
 /**
  * Opens Razorpay Checkout for a subscription order (a month or a booster). Call it straight from a tap, never

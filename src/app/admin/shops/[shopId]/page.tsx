@@ -9,6 +9,7 @@ import { getShopForAdmin, listBookings, listVehicles } from "@/server/admin/quer
 import { isClosedNow } from "@/server/domain/shop/closing";
 import { isShopEditable, STATUS_LABEL } from "@/server/domain/shop/rules";
 import { listSubscriptionPayments } from "@/server/subscriptions/payments";
+import { owedCancellationFees } from "@/server/subscriptions/cancellation-fees";
 import { closeShopAction, reopenShopAction } from "@/app/business/closing-actions";
 import { OpenSwitch } from "@/app/business/open-switch";
 import { formatPaise } from "@/lib/money";
@@ -168,8 +169,16 @@ async function Overview({ shop, now }: { shop: NonNullable<Awaited<ReturnType<ty
 
 async function Payments({ businessId }: { businessId: string }) {
   const rows = await listSubscriptionPayments(db, businessId);
+  const owed = await owedCancellationFees(db, businessId);
   return (
     <div className="space-y-3">
+      {/* D-62: Razorpay fees RYDER paid on bookings it cancelled; added to the shop's next month. */}
+      <p className="text-sm">
+        Cancellation fees owed:{" "}
+        <span className={owed.totalPaise > 0 ? "font-semibold text-amber-800" : "text-neutral-600"}>
+          {owed.totalPaise > 0 ? `${formatPaise(owed.totalPaise)} (${owed.count} ${owed.count === 1 ? "booking" : "bookings"}), added to the next month` : "none"}
+        </span>
+      </p>
       <Table head={["Paid", "What", "Covers", "Amount"]} empty={rows.length ? undefined : "No payments yet."}>
         {rows.map((p) => (
           <tr key={p.id}>
@@ -178,7 +187,10 @@ async function Payments({ businessId }: { businessId: string }) {
             <td className={`${TD} whitespace-nowrap`}>
               {p.periodStart && p.periodEnd ? `${formatIstDate(p.periodStart)} – ${formatIstDate(p.periodEnd)}` : "—"}
             </td>
-            <td className={`${TD} tabular-nums`}>{formatPaise(p.amountPaise)}</td>
+            <td className={`${TD} tabular-nums`}>
+              {formatPaise(p.amountPaise)}
+              {p.cancellationFeesPaise > 0 && <span className="block text-xs text-amber-800">incl. {formatPaise(p.cancellationFeesPaise)} cancellation fees</span>}
+            </td>
           </tr>
         ))}
       </Table>

@@ -14,6 +14,7 @@ import { boosterRatePaise, quoteBooster, type BoosterQuote } from "@/server/doma
 import { planTooSmallError } from "@/server/domain/subscription/limits";
 import type { BookingDeps } from "@/server/bookings/core";
 import { countActiveVehicles } from "./limits";
+import { markCancellationFeesPaid, owedCancellationFees, type OwedFees } from "./cancellation-fees";
 
 type Fail = { ok: false; error: string };
 
@@ -95,7 +96,10 @@ export async function startSubscriptionPayment(
   deps: BookingDeps,
   businessId: string,
   planId: string,
-): Promise<{ ok: true; orderId: string; amountPaise: number; keyId: string; planName: string } | Fail> {
+): Promise<
+  | { ok: true; orderId: string; amountPaise: number; keyId: string; planName: string; planPaise: number; cancellationFees: OwedFees }
+  | Fail
+> {
   const [shop] = await deps.db.select().from(businesses).where(eq(businesses.id, businessId)).limit(1);
   if (!shop) return { ok: false, error: "Shop not found." };
   if (!(CAN_PAY as readonly string[]).includes(shop.status)) return { ok: false, error: "This shop can't subscribe right now." };
@@ -109,8 +113,11 @@ export async function startSubscriptionPayment(
   const blocked = monthWaitingError(waiting, waiting ? formatIstDate(waiting) : "");
   if (blocked) return { ok: false, error: blocked };
   const quote = quoteForShop(shop, plan, now);
+  // D-62: cancellation fees the shop owes ride along with the month, on a line of their own.
+  const fees = await owedCancellationFees(deps.db, businessId, now);
+  const amountPaise = quote.amountPaise + fees.totalPaise;
   const { orderId } = await deps.gateway.createOrder({
-    amountPaise: quote.amountPaise,
+    amountPaise,
     receipt: `sub_${businessId.slice(0, 8)}_${deps.clock().getTime()}`,
     notes: { kind: "subscription", payment: quote.kind, businessId, planId },
     capture: "automatic",
@@ -119,11 +126,20 @@ export async function startSubscriptionPayment(
     businessId,
     planId,
     kind: quote.kind,
-    amountPaise: quote.amountPaise,
+    amountPaise,
+    cancellationFeesPaise: fees.totalPaise,
     razorpayOrderId: orderId,
-    createdAt: deps.clock(),
+    createdAt: now,
   });
-  return { ok: true, orderId, amountPaise: quote.amountPaise, keyId: deps.gateway.keyId, planName: plan.name };
+  return {
+    ok: true,
+    orderId,
+    amountPaise,
+    keyId: deps.gateway.keyId,
+    planName: plan.name,
+    planPaise: quote.amountPaise,
+    cancellationFees: fees,
+  };
 }
 
 /** D-50: an order for `vehicles` extra vehicles until the current month ends. */
@@ -215,6 +231,8 @@ export async function processSubscriptionPayment(deps: BookingDeps, razorpayPaym
 
     const period = nextPeriod(shop, now);
     await markPaid(period.start, period.end);
+    // D-62: the cancellation fees this order included (those noted before it was made) are now paid.
+    if (p.cancellationFeesPaise > 0) await markCancellationFeesPaid(tx, shop.id, p.id, p.createdAt, now);
     // A payment counts even if it arrives late; only an admin decision (suspend/reject) keeps the status.
     const restore = (CAN_PAY as readonly string[]).includes(shop.status);
     await tx
@@ -237,6 +255,7 @@ export async function listSubscriptionPayments(db: BookingDeps["db"], businessId
       paidAt: subscriptionPayments.paidAt,
       periodStart: subscriptionPayments.periodStart,
       periodEnd: subscriptionPayments.periodEnd,
+      cancellationFeesPaise: subscriptionPayments.cancellationFeesPaise,
     })
     .from(subscriptionPayments)
     .innerJoin(plans, eq(plans.id, subscriptionPayments.planId))

@@ -3,7 +3,7 @@ import { Card } from "@/components/fields";
 import { requireShopAccess } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { formatPaise } from "@/lib/money";
-import { formatIstDate, systemClock } from "@/lib/time";
+import { formatIstDate, formatIstDateTime, systemClock } from "@/lib/time";
 import { coveredUntil, daysUntil, GRACE_DAYS, lockAt, PERIOD_DAYS } from "@/server/domain/subscription/stages";
 import { actionAllowedInState } from "@/server/domain/shop/rules";
 import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/limits";
@@ -18,6 +18,7 @@ import {
 import { PayPlanButton, type PayQuote, type PaySummary } from "./pay-plan-button";
 import { BoosterCard, type BoosterProps } from "./booster-card";
 import { Gauge } from "./gauge";
+import { listCancellationFees, owedCancellationFees } from "@/server/subscriptions/cancellation-fees";
 
 type Props = {
   params: Promise<{ businessId: string }>;
@@ -37,13 +38,15 @@ async function Subscription({ params, searchParams }: Props) {
   const returned = (await searchParams).payment;
   const { business } = await requireShopAccess(businessId, "subscription.manage");
   const now = systemClock();
-  const [plans, history, active, limit, waiting, offer] = await Promise.all([
+  const [plans, history, active, limit, waiting, offer, owed, fees] = await Promise.all([
     listActivePlans(db),
     listSubscriptionPayments(db, businessId),
     countActiveVehicles(db, businessId),
     shopVehicleLimit(db, businessId, now),
     monthWaiting(db, businessId, now),
     boosterOffer(db, business, now),
+    owedCancellationFees(db, businessId),
+    listCancellationFees(db, businessId),
   ]);
   const current = plans.find((p) => p.id === business.planId) ?? null;
   const end = coveredUntil(business);
@@ -139,6 +142,12 @@ async function Subscription({ params, searchParams }: Props) {
               quote={mainQuote!}
               big
             />
+            {owed.totalPaise > 0 && (
+              <p className="rounded-lg bg-amber-100 px-3 py-2 text-center text-sm text-amber-950">
+                + {formatPaise(owed.totalPaise)} cancellation fees ({owed.count} {owed.count === 1 ? "booking" : "bookings"}) will be added
+                to this payment.
+              </p>
+            )}
             <p className="text-center text-xs text-neutral-500">
               {main.name} plan, up to {main.maxVehicles} vehicles · covers {mainQuote!.from} to {mainQuote!.to}
               {end && end > now ? ", after your current time, so nothing is lost" : ""}. Nothing is
@@ -195,6 +204,40 @@ async function Subscription({ params, searchParams }: Props) {
         number of vehicles you keep active.
       </p>
 
+      {fees.length > 0 && (
+        <div className="mx-auto max-w-md">
+          <Card title="Cancellation fees">
+            <p className="text-sm text-neutral-600">
+              When RYDER cancels a paid booking (your shop was locked or suspended) and refunds the customer, Razorpay keeps its
+              fee on that payment. RYDER pays it, and it is added once to your next monthly payment.
+            </p>
+            <p className={`mt-3 rounded-lg px-3 py-2 text-sm font-medium ${owed.totalPaise > 0 ? "bg-amber-100 text-amber-950" : "bg-neutral-100 text-neutral-700"}`}>
+              {owed.totalPaise > 0
+                ? `You owe ${formatPaise(owed.totalPaise)} for ${owed.count} ${owed.count === 1 ? "booking" : "bookings"}: added to your next month.`
+                : "Nothing owed. All cancellation fees are paid."}
+            </p>
+            <ul className="mt-2 divide-y divide-neutral-200 text-sm">
+              {fees.map((f) => (
+                <li key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span>
+                    {f.vehicle} <span className="font-mono text-xs">{f.registrationNumber}</span>
+                    <span className="block text-xs text-neutral-600">
+                      {f.customerName ?? "Customer"} · pickup {formatIstDateTime(f.startAt)} · cancelled {formatIstDate(f.createdAt)}
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    {formatPaise(f.amountPaise)}
+                    <span className={`block text-xs ${f.paidAt ? "text-neutral-500" : "font-medium text-amber-800"}`}>
+                      {f.paidAt ? `paid ${formatIstDate(f.paidAt)}` : "owed"}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
+
       {history.length > 0 && (
         <div className="mx-auto max-w-md">
           <Card title="Payments">
@@ -203,6 +246,9 @@ async function Subscription({ params, searchParams }: Props) {
                 <li key={h.id} className="flex flex-wrap justify-between gap-2 py-2">
                   <span>
                     {h.kind === "BOOSTER" ? `+${h.extraVehicles} extra vehicles` : h.planName} · {formatPaise(h.amountPaise)}
+                    {h.cancellationFeesPaise > 0 && (
+                      <span className="block text-xs text-amber-800">incl. {formatPaise(h.cancellationFeesPaise)} cancellation fees</span>
+                    )}
                   </span>
                   <span className="text-neutral-600">
                     {formatIstDate(h.periodStart!)} – {formatIstDate(new Date(h.periodEnd!.getTime() - 1))} · paid{" "}

@@ -7,7 +7,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type GatewayPaymentStatus = "created" | "authorized" | "captured" | "refunded" | "failed";
 
-export type GatewayPayment = { id: string; orderId: string | null; status: GatewayPaymentStatus; amountPaise: number };
+export type GatewayPayment = {
+  id: string;
+  orderId: string | null;
+  status: GatewayPaymentStatus;
+  amountPaise: number;
+  /** Razorpay's fee on this payment, GST included (known once captured); kept by Razorpay even on a refund. */
+  feePaise?: number | null;
+};
 
 export interface PaymentGateway {
   readonly keyId: string;
@@ -96,11 +103,11 @@ class RazorpayGateway implements PaymentGateway {
   }
 
   async fetchPayment(paymentId: string): Promise<GatewayPayment> {
-    const p = await this.call<{ id: string; order_id: string | null; status: GatewayPaymentStatus; amount: number }>(
+    const p = await this.call<{ id: string; order_id: string | null; status: GatewayPaymentStatus; amount: number; fee?: number | null }>(
       "GET",
       `/payments/${encodeURIComponent(paymentId)}`,
     );
-    return { id: p.id, orderId: p.order_id, status: p.status, amountPaise: p.amount };
+    return { id: p.id, orderId: p.order_id, status: p.status, amountPaise: p.amount, feePaise: p.fee ?? null };
   }
 
   async fetchOrderPayments(orderId: string): Promise<GatewayPayment[]> {
