@@ -10,6 +10,10 @@ import { bookings, businessMembers, cancellationFees, businessSettings, payments
 import { createHold } from "@/server/availability/occupancy";
 import { SMS } from "@/server/integrations/sms/templates";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
+import { latePerQuarterPaise } from "@/server/domain/pricing/late";
+import { formatPaise } from "@/lib/money";
+import { formatIstTime } from "@/lib/time";
+import { nextRightAfter, previousRightBefore } from "./back-to-back";
 import {
   loadBookingContext,
   paymentFor,
@@ -226,11 +230,18 @@ export async function captureAndConfirm(
     await tx.update(payments).set({ status: "CAPTURED", capturedAt: now, updatedAt: now }).where(eq(payments.id, p.id));
     await transferToShop(tx, b, now);
     const ctx = (await loadBookingContext(tx, b.id))!;
+    // D-65: back to back with another booking → one more line in this SMS, never a separate message.
+    const extra: string[] = [];
+    if (await nextRightAfter(tx, b)) extra.push(`Another customer has this vehicle right after you, so please return it by ${formatIstTime(b.endAt)}.`);
+    const prev = await previousRightBefore(tx, b);
+    if (prev?.lateChargePercent) {
+      extra.push(`If the vehicle comes back late, you get ${formatPaise(latePerQuarterPaise(prev.hourlyPricePaise, prev.lateChargePercent))} off for every 15 minutes you wait.`);
+    }
     await queueSms(
       tx,
       ctx.customer.phone,
       "customerConfirmed",
-      SMS.customerConfirmed.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }, ctx.lateRule, describeDeposit(b)),
+      SMS.customerConfirmed.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }, ctx.lateRule, describeDeposit(b), extra),
       b.id,
     );
     if (from === "HOLD") {

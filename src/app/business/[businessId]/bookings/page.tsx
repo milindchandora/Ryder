@@ -76,7 +76,14 @@ function List({ rows, base, extra }: { rows: ShopBookingRow[]; base: string; ext
                 {formatIstDateTime(r.booking.startAt)} → {formatIstDateTime(r.booking.endAt)} · {r.customer.name ?? "Customer"} {formatPhone(r.customer.phone)}
               </span>
             </span>
-            {extra(r)}
+            <span className="flex flex-wrap items-center gap-2">
+              {r.nextRightAfterAt && (r.booking.status === "ACTIVE" || r.booking.status === "CONFIRMED") && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                  Next customer {formatIstTime(new Date(r.nextRightAfterAt))}
+                </span>
+              )}
+              {extra(r)}
+            </span>
           </Link>
         </li>
       ))}

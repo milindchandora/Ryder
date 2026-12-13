@@ -10,6 +10,7 @@ import { loadBookingContext } from "@/server/bookings/core";
 import { lateChargeNow, waitDiscountFor, PICKUP_EARLY_MINUTES } from "@/server/bookings/shop-actions";
 import { vehicleStillOut } from "@/server/bookings/queries";
 import { swapOptions } from "@/server/bookings/swap";
+import { nextRightAfter } from "@/server/bookings/back-to-back";
 import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
 import { formatDuration, formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
@@ -37,6 +38,7 @@ async function BookingDetail({ params }: Props) {
 
   const discount = b.status === "CONFIRMED" ? await waitDiscountFor(db, b) : null;
   const stillOut = b.status === "CONFIRMED" ? await vehicleStillOut(db, b.vehicleId, b.startAt) : null;
+  const nextUp = b.status === "CONFIRMED" || b.status === "ACTIVE" ? await nextRightAfter(db, b) : null;
   const swaps = b.status === "CONFIRMED" ? await swapOptions(db, businessId, b.id, now) : [];
   const lateNow = b.status === "ACTIVE" ? lateChargeNow(b, now) : 0;
   const balanceDue = b.balancePaise - (b.status === "CONFIRMED" ? (discount?.paise ?? 0) : b.waitDiscountPaise);
@@ -47,6 +49,11 @@ async function BookingDetail({ params }: Props) {
 
       <Card title={`${ctx.vehicle.brand} ${ctx.vehicle.model} · ${ctx.vehicle.registrationNumber}`}>
         <p className="text-sm font-medium">{BOOKING_STATUS_LABEL[b.status]}</p>
+        {nextUp && (
+          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
+            Next customer on this vehicle at {formatIstTime(nextUp.startAt)}, right after the 30-minute gap. The customer gets one SMS 30 minutes before the return.
+          </p>
+        )}
         <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <Row label="Customer">{ctx.customer.name ?? "—"} · <a className="underline" href={`tel:${ctx.customer.phone}`}>{formatPhone(ctx.customer.phone)}</a></Row>
           <Row label="Time">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({formatDuration(b.minutes)})</Row>

@@ -380,6 +380,8 @@ export const bookings = pgTable(
     acceptReminderSentAt: tsz("accept_reminder_sent_at"),
     pickupReminderSentAt: tsz("pickup_reminder_sent_at"),
     vehicleNotBackAlertSentAt: tsz("vehicle_not_back_alert_sent_at"),
+    /** D-65: "next customer right after you, return on time" SMS, sent once 30 min before the return. */
+    returnReminderSentAt: tsz("return_reminder_sent_at"),
     // Pickup (§9: documents must be verified first).
     pickedUpAt: tsz("picked_up_at"),
     pickedUpByUserId: uuid("picked_up_by_user_id").references(() => users.id),

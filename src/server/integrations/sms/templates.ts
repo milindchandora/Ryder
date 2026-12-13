@@ -47,9 +47,11 @@ export const SMS = {
   },
   customerConfirmed: {
     dltId: "",
-    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }, lateRule: string | null, deposit: string) =>
+    /** `extra`: D-65 lines for bookings back to back (return on time / wait discount); no separate SMS. */
+    text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }, lateRule: string | null, deposit: string, extra: string[] = []) =>
       `RYDER: Confirmed! ${ride(v)} at ${shop.name}, ${when(b)}. Paid ${formatPaise(b.reservationFeePaise)}, pay ${formatPaise(b.balancePaise)} at the shop. ` +
-      `Deposit: ${deposit}. Bring your ID and licence. Directions: ${shop.directions}${lateRule ? `. ${lateRule}` : ""}`,
+      `Deposit: ${deposit}. Bring your ID and licence. Directions: ${shop.directions}${lateRule ? `. ${lateRule}` : ""}` +
+      extra.map((x) => ` ${x}`).join(""),
   },
   customerNotConfirmed: {
     dltId: "",
@@ -62,6 +64,28 @@ export const SMS = {
     text: (from: Vehicle, to: Vehicle, b: Booking & { rentPaise: number }, shopName: string) =>
       `RYDER: ${shopName} has given you ${ride(to)} instead of ${ride(from)} for ${when(b)}. ` +
       `Total rent ${formatPaise(b.rentPaise)}; pay ${formatPaise(b.balancePaise)} at the shop.`,
+  },
+  /** D-65: the vehicle was handed over. */
+  customerRideStarted: {
+    dltId: "",
+    text: (v: Vehicle, endAt: Date, shopName: string, latePerQuarterPaise: number | null) =>
+      `RYDER: Ride started - ${ride(v)} from ${shopName}. Return by ${formatIstDateTime(endAt)}.` +
+      (latePerQuarterPaise ? ` Late return: ${formatPaise(latePerQuarterPaise)} for every 15 min.` : ""),
+  },
+  /** D-65: the vehicle was returned. */
+  customerRideCompleted: {
+    dltId: "",
+    text: (v: Vehicle, returnedAt: Date, lateChargePaise: number) =>
+      `RYDER: Ride completed - ${ride(v)} returned at ${formatIstTime(returnedAt)}.` +
+      (lateChargePaise > 0 ? ` Late charge paid: ${formatPaise(lateChargePaise)}.` : "") +
+      " Thanks for riding with RYDER.",
+  },
+  /** D-65: sent once, 30 min before the return, only when another customer is booked right after. */
+  customerReturnReminder: {
+    dltId: "",
+    text: (v: Vehicle, endAt: Date, shopName: string, latePerQuarterPaise: number | null) =>
+      `RYDER: Another customer is booked on ${ride(v)} right after you. Please return it to ${shopName} by ${formatIstTime(endAt)}.` +
+      (latePerQuarterPaise ? ` Late return: ${formatPaise(latePerQuarterPaise)} for every 15 min.` : ""),
   },
   customerPickupReminder: {
     dltId: "",

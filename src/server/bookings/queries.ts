@@ -1,10 +1,13 @@
 /** Read-only booking lists for the shop dashboard and the customer's "My bookings". */
-import { and, asc, desc, eq, gte, inArray, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import { bookings, businesses, payments, users, vehicles } from "@/server/db/schema";
 
 const row = {
   booking: bookings,
+  /** D-65: start of the confirmed booking right after this one's gap on the same vehicle, if any. */
+  nextRightAfterAt: sql<string | null>`(SELECT nb.start_at FROM bookings nb WHERE nb.vehicle_id = ${bookings.vehicleId} AND nb.status = 'CONFIRMED'
+    AND nb.start_at = ${bookings.endAt} + make_interval(mins => ${bookings.bufferMin}) LIMIT 1)`,
   vehicle: { brand: vehicles.brand, model: vehicles.model, registrationNumber: vehicles.registrationNumber },
   customer: { name: users.name, phone: users.phone },
 };

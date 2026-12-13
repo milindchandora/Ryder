@@ -141,6 +141,9 @@ export async function markPickup(
         waitDiscountFromBookingId: discount?.fromBookingId ?? null,
       },
     });
+    const ctx = (await loadBookingContext(tx, bookingId))!;
+    const perQuarter = b.lateChargePercent !== null ? latePerQuarterPaise(b.hourlyPricePaise, b.lateChargePercent) : null;
+    await queueSms(tx, ctx.customer.phone, "customerRideStarted", SMS.customerRideStarted.text(ctx.vehicle, b.endAt, ctx.shop.name, perQuarter), bookingId);
     return { ok: true };
   });
 }
@@ -177,6 +180,8 @@ export async function markReturn(
       reason: calculated > 0 ? "Returned late" : "Returned",
       set: { returnedAt: now, returnedByUserId: actorUserId, lateChargeCalculatedPaise: calculated, lateChargeCollectedPaise: collected },
     });
+    const ctx = (await loadBookingContext(tx, bookingId))!;
+    await queueSms(tx, ctx.customer.phone, "customerRideCompleted", SMS.customerRideCompleted.text(ctx.vehicle, now, collected), bookingId);
     return { ok: true };
   });
 }

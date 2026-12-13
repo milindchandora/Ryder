@@ -10,7 +10,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
-import { formatDuration, formatIstDateTime, systemClock } from "@/lib/time";
+import { nextRightAfter, previousRightBefore } from "@/server/bookings/back-to-back";
+import { latePerQuarterPaise } from "@/server/domain/pricing/late";
+import { formatDuration, formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { bookingDeps } from "@/server/bookings";
@@ -54,6 +56,10 @@ async function Booking({ params }: Props) {
   const b = ctx.booking;
   const payment = await paymentFor(db, b.id);
   const live = ["PENDING_ACCEPTANCE", "CONFIRMED", "ACTIVE"].includes(b.status);
+  // D-65: someone booked right after this rental, or this one right after someone else's.
+  const nextUp = b.status === "CONFIRMED" || b.status === "ACTIVE" ? await nextRightAfter(db, b) : null;
+  const before = b.status === "CONFIRMED" ? await previousRightBefore(db, b) : null;
+  const waitPerQuarter = before?.lateChargePercent ? latePerQuarterPaise(before.hourlyPricePaise, before.lateChargePercent) : 0;
 
   return (
     <div className="space-y-4">
@@ -85,6 +91,16 @@ async function Booking({ params }: Props) {
         {b.status === "CONFIRMED" && (
           <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-900">
             You&apos;re booked. Pick up the vehicle at {formatIstDateTime(b.startAt)}.
+          </p>
+        )}
+        {nextUp && (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            Another customer has booked this vehicle right after you. Please return it by {formatIstTime(b.endAt)}.
+          </p>
+        )}
+        {waitPerQuarter > 0 && (
+          <p className="mt-3 text-sm text-neutral-700">
+            If the vehicle comes back late from the customer before you, you get {formatPaise(waitPerQuarter)} off for every 15 minutes you wait.
           </p>
         )}
         {payment && PAYMENT_NOTE[payment.status] && <p className="mt-3 text-sm text-neutral-700">{PAYMENT_NOTE[payment.status]}</p>}

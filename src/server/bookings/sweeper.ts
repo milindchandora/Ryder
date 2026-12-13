@@ -7,6 +7,7 @@ import { and, asc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { bookings, payments, smsOutbox } from "@/server/db/schema";
 import { SMS } from "@/server/integrations/sms/templates";
+import { latePerQuarterPaise } from "@/server/domain/pricing/late";
 import type { SmsSender } from "@/server/integrations/sms";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
 import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions/boosters";
@@ -18,6 +19,8 @@ import { loadBookingContext, queueSms, shopBookingLink, transition, type Booking
 export const HOLD_GRACE_MINUTES = 15;
 export const ACCEPT_REMINDER_MINUTES_LEFT = 5;
 export const PICKUP_REMINDER_MINUTES = 60;
+/** D-65: how long before the return the "next customer right after you" reminder goes out. */
+export const RETURN_REMINDER_MINUTES = 30;
 export const SMS_MAX_ATTEMPTS = 5;
 
 const min = (n: number) => n * 60_000;
@@ -36,6 +39,7 @@ export async function sweep(deps: BookingDeps, sms: SmsSender): Promise<SweepRep
     acceptReminders: await sendAcceptReminders(deps),
     pickupReminders: await sendPickupReminders(deps),
     notBackAlerts: await sendNotBackAlerts(deps),
+    returnReminders: await sendReturnReminders(deps),
     ...(await advanceSubscriptions(deps)),
     boosterWarnings: await warnBoostersEnding(deps),
     vehiclesSwitchedOff: await enforceVehicleLimits(deps),
@@ -147,6 +151,34 @@ async function sendPickupReminders(deps: BookingDeps) {
       SMS.customerPickupReminder.text(ctx.vehicle, b, { name: ctx.shop.name, directions: ctx.directions }),
       b.id,
     );
+  }
+  return claimed.length;
+}
+
+/**
+ * D-65: a rental ends within 30 minutes and another customer is booked right after its gap → remind the rider
+ * once to return on time. The only SMS for back-to-back bookings (owner's choice: as few SMS as possible).
+ */
+async function sendReturnReminders(deps: BookingDeps) {
+  const now = deps.clock();
+  const claimed = await deps.db
+    .update(bookings)
+    .set({ returnReminderSentAt: now })
+    .where(
+      and(
+        eq(bookings.status, "ACTIVE"),
+        isNull(bookings.returnReminderSentAt),
+        gt(bookings.endAt, now),
+        lte(bookings.endAt, new Date(now.getTime() + min(RETURN_REMINDER_MINUTES))),
+        sql`EXISTS (SELECT 1 FROM bookings nx WHERE nx.vehicle_id = ${bookings.vehicleId} AND nx.status = 'CONFIRMED'
+              AND nx.start_at = ${bookings.endAt} + make_interval(mins => ${bookings.bufferMin}))`,
+      ),
+    )
+    .returning();
+  for (const b of claimed) {
+    const ctx = (await loadBookingContext(deps.db, b.id))!;
+    const perQuarter = b.lateChargePercent !== null ? latePerQuarterPaise(b.hourlyPricePaise, b.lateChargePercent) : null;
+    await queueSms(deps.db, ctx.customer.phone, "customerReturnReminder", SMS.customerReturnReminder.text(ctx.vehicle, b.endAt, ctx.shop.name, perQuarter), b.id);
   }
   return claimed.length;
 }

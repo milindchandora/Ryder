@@ -700,3 +700,39 @@ describe("give another vehicle (D-64)", () => {
     expect(await swapVehicle(deps, businessId, first, ownerId, { vehicleId: twin, customerAgreed: true })).toMatchObject({ ok: false }); // already out
   });
 });
+
+describe("bookings back to back (D-65): few SMS", () => {
+  it("both confirmations get one extra line; no extra SMS is sent for it", async () => {
+    const [b2, b3] = await db.insert(users).values([{ phone: "+919000000407" }, { phone: "+919000000408" }]).returning();
+    const middle = await confirmed(15.5, 18.5); // nobody around it yet → a plain confirmation
+    const sms = async (id: string) => db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, id));
+    expect((await sms(middle)).map((m) => m.template)).toEqual(["customerConfirmed", "shopNewConfirmed"]);
+    expect((await sms(middle))[0].body).not.toContain("right after you");
+    // Booked before it, ending at 15:00 (gap to 15:30): told to return on time, in the same SMS.
+    const early = await confirmed(12, 15, b2.id);
+    expect((await sms(early)).map((m) => m.template)).toEqual(["customerConfirmed", "shopNewConfirmed"]);
+    expect((await sms(early))[0].body).toContain("right after you, so please return it by 15:00");
+    // Booked after it, from 19:00: told about the wait discount, in the same SMS.
+    const late = await confirmed(19, 21, b3.id);
+    expect((await sms(late))[0].body).toContain("you get ₹15 off for every 15 minutes you wait");
+  });
+
+  it("one reminder 30 min before the return, only when someone is booked right after; plus ride started and completed", async () => {
+    const [second] = await db.insert(users).values({ phone: "+919000000409" }).returning();
+    const first = await confirmed(12, 15);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T09:05:00Z"); // 14:35 IST: nobody after → no reminder
+    expect((await sweep(deps, sms)).returnReminders).toBe(0);
+    await confirmed(15.5, 18, second.id); // now someone books right after the gap
+    expect((await sweep(deps, sms)).returnReminders).toBe(1);
+    expect((await sweep(deps, sms)).returnReminders).toBe(0); // once
+    setNow("2026-12-09T09:35:00Z"); // 15:05 IST
+    await markReturn(deps, businessId, first, ownerId, {});
+    const templates = await outbox(first);
+    expect(templates).toEqual(expect.arrayContaining(["customerRideStarted", "customerReturnReminder", "customerRideCompleted"]));
+    expect(templates.filter((x) => x === "customerReturnReminder")).toHaveLength(1);
+    const done = (await db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, first))).find((m) => m.template === "customerRideCompleted")!;
+    expect(done.body).toContain("Late charge paid: ₹15");
+  });
+});
