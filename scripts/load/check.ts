@@ -1,7 +1,7 @@
 /**
  * Times RYDER's busiest reads and jobs against the ryder_load database (fill it first: npm run load:seed).
  * Each check runs once to warm up, then three times; the table shows the slowest, and marks anything over its target.
- * Targets: search < 300 ms, a page's data < 1 s, a sweeper tick < 1 s, a year's PDF < 15 s.
+ * Targets: search < 300 ms, a page's data < 1 s, a sweeper tick < 1 s, a 3-month PDF < 5 s.
  *
  * Usage: npm run load:check
  * Creates one hold and lets the sweeper run (that's what is being timed); everything else only reads.
@@ -91,12 +91,12 @@ async function main() {
   await check("Customer: my bookings (busiest)", 1000, () => listCustomerBookings(db, customer.id), (r) => `${r.length} rows`);
 
   const month = { from: time.addIstDays(today, -29), to: today };
-  const year = { from: time.addIstDays(today, -365), to: today };
+  const quarter = { from: time.addIstDays(today, -91), to: today };
   await check("Stats / PDF data: 30 days", 1000, () => loadShopReport(db, shop.id, month), (r) => `${r.report.counted} served`);
-  await check("Stats / PDF data: 366 days", 3000, () => loadShopReport(db, shop.id, year), (r) => `${r.report.counted} served`, 1);
+  await check("Stats / PDF data: 92 days", 1000, () => loadShopReport(db, shop.id, quarter), (r) => `${r.report.counted} served`, 1);
   // The PDF library needs the normal React build, so it runs in a child process without react-server.
   // Each PDF gets 3 minutes; one that doesn't finish is reported, not waited on.
-  for (const days of [29, 365]) {
+  for (const days of [29, 91]) {
     const limit = 180_000;
     try {
       const out = execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/load/check-pdf.ts", shop.id, String(days)], {
@@ -106,7 +106,7 @@ async function main() {
       });
       for (const line of out.split("\n").filter((l) => l.startsWith("{"))) rows.push(JSON.parse(line) as Row);
     } catch {
-      rows.push({ name: `PDF render: ${days + 1} days`, ms: limit, target: 15000, note: "did not finish within 3 minutes" });
+      rows.push({ name: `PDF render: ${days + 1} days`, ms: limit, target: 5000, note: "did not finish within 3 minutes" });
     }
     process.stdout.write(".");
   }

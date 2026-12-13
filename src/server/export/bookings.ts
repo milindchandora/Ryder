@@ -17,7 +17,7 @@ export function parseExportRange(from: unknown, to: unknown): { ok: true; range:
     return { ok: false, error: "Choose a start and end date." };
   }
   if (from > to) return { ok: false, error: "The end date must be on or after the start date." };
-  if (daysIn({ from, to }).length > MAX_EXPORT_DAYS) return { ok: false, error: `Choose at most ${MAX_EXPORT_DAYS} days at a time.` };
+  if (daysIn({ from, to }).length > MAX_EXPORT_DAYS) return { ok: false, error: `Choose at most 3 months (${MAX_EXPORT_DAYS} days) at a time.` };
   return { ok: true, range: { from, to } };
 }
 

@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
     "/business/\\[businessId\\]/export/pdf": ["./src/server/export/fonts/**/*"],
   },
   partialPrefetching: true,
+  // pdfkit reads its own data files from node_modules at run time, so it must not be bundled.
+  serverExternalPackages: ["pdfkit"],
   experimental: {
     // Vehicle photos are uploaded through a server action (max 5 MB each, checked on the server).
     serverActions: { bodySizeLimit: "6mb" },

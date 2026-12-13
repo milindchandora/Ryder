@@ -18,7 +18,7 @@ async function main() {
   const days = Number(process.argv[3]);
   if (!shopId || !Number.isInteger(days)) throw new Error("Pass the shop id and the number of days before today.");
   const today = time.istDateOf(new Date());
-  const target = days > 31 ? 15000 : 5000;
+  const target = days > 31 ? 5000 : 2000;
   const label = `${days + 1} days`;
   {
     const range = { from: time.addIstDays(today, -days), to: today };

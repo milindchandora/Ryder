@@ -3,9 +3,14 @@
  * vehicle and status counts; then day by day, every booking of the day in pickup order whatever the vehicle
  * (added 2026-12-12); then every vehicle with its own bookings table and subtotal.
  * Times in IST, 24-hour; amounts in ₹ (Noto Sans, because the PDF's built-in fonts have no ₹ sign).
+ *
+ * Drawn straight with pdfkit (2026-12-14): every block has a fixed height, pages are planned first
+ * (paginate.ts), and each line is drawn at its place. About 4× faster than the React PDF layout engine,
+ * so 3 months of a busy shop takes a few seconds (load test, D-59).
  */
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import PDFDocument from "pdfkit";
 import { formatPaise } from "@/lib/money";
 import { formatPhone, type E164Phone } from "@/lib/phone";
 import { formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc, istWeekday } from "@/lib/time";
@@ -15,46 +20,69 @@ import type { ShopReport } from "./bookings";
 import { paginate, type Block } from "./paginate";
 
 const FONTS = path.join(process.cwd(), "src", "server", "export", "fonts");
-Font.register({
-  family: "Noto Sans",
-  fonts: [
-    { src: path.join(FONTS, "NotoSans-Regular.ttf") },
-    { src: path.join(FONTS, "NotoSans-Bold.ttf"), fontWeight: 700 },
-  ],
-});
-Font.registerHyphenationCallback((word) => [word]);
+
+/**
+ * Noto Sans without its layout tables (GSUB, GPOS, GDEF, kern). With them, every line goes through OpenType
+ * shaping, which was most of the PDF's time; our text is Latin, digits and ₹, which need none of it (no ligatures
+ * or kerning either). Made once in memory; the font files on disk are unchanged (OFL allows this).
+ */
+export function withoutLayoutTables(font: Buffer): Buffer {
+  const drop = new Set(["GSUB", "GPOS", "GDEF", "kern", "morx", "kerx"]);
+  const count = font.readUInt16BE(4);
+  const tables = Array.from({ length: count }, (_, i) => {
+    const at = 12 + i * 16;
+    return { tag: font.toString("latin1", at, at + 4), checksum: font.readUInt32BE(at + 4), offset: font.readUInt32BE(at + 8), length: font.readUInt32BE(at + 12) };
+  }).filter((t) => !drop.has(t.tag));
+  const n = tables.length;
+  const log2 = Math.floor(Math.log2(n));
+  const header = Buffer.alloc(12 + n * 16);
+  font.copy(header, 0, 0, 4); // sfnt version
+  header.writeUInt16BE(n, 4);
+  header.writeUInt16BE(2 ** log2 * 16, 6);
+  header.writeUInt16BE(log2, 8);
+  header.writeUInt16BE(n * 16 - 2 ** log2 * 16, 10);
+  const parts: Buffer[] = [header];
+  let offset = header.length;
+  tables.forEach((t, i) => {
+    const at = 12 + i * 16;
+    header.write(t.tag, at, "latin1");
+    header.writeUInt32BE(t.checksum, at + 4);
+    header.writeUInt32BE(offset, at + 8);
+    header.writeUInt32BE(t.length, at + 12);
+    const padded = Buffer.alloc(Math.ceil(t.length / 4) * 4);
+    font.copy(padded, 0, t.offset, t.offset + t.length);
+    parts.push(padded);
+    offset += padded.length;
+  });
+  return Buffer.concat(parts);
+}
+
+let fonts: { regular: Buffer; bold: Buffer } | undefined;
+function pdfFonts() {
+  fonts ??= {
+    regular: withoutLayoutTables(readFileSync(path.join(FONTS, "NotoSans-Regular.ttf"))),
+    bold: withoutLayoutTables(readFileSync(path.join(FONTS, "NotoSans-Bold.ttf"))),
+  };
+  return fonts;
+}
 
 const TEAL = "#0f766e";
+const INK = "#0f172a";
+const MUTED = "#64748b";
+const LINE = "#e2e8f0";
+
 /** One table row. Every block on a page is a whole number of these, so pages can be planned (see paginate.ts). */
 const U = 15;
 /** Units that fit under the page head: (595 − 60 padding − 48 head) / 15 = 32, minus one for safety. */
 const PAGE_UNITS = 31;
-
-const s = StyleSheet.create({
-  // No "fi"/"fl" ligatures: they'd make the text layer read "Confrmed", so searching the PDF would miss words.
-  page: { fontFamily: "Noto Sans", fontFeatureSettings: { liga: false, clig: false }, fontSize: 8, color: "#0f172a", paddingTop: 26, paddingBottom: 34, paddingHorizontal: 30 },
-  head: { height: 38, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderBottomWidth: 2, borderBottomColor: TEAL, paddingBottom: 6, marginBottom: 10 },
-  brand: { color: TEAL, fontWeight: 700, fontSize: 11 },
-  title: { fontSize: 15, fontWeight: 700 },
-  muted: { color: "#64748b" },
-  cards: { height: 4 * U - 8, marginBottom: 8, flexDirection: "row", gap: 8 },
-  card: { flex: 1, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 6, padding: 7 },
-  cardValue: { fontSize: 14, fontWeight: 700, marginTop: 2 },
-  h2: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 4 },
-  h2Text: { fontSize: 10, fontWeight: 700 },
-  tr: { height: U, flexDirection: "row", alignItems: "center", borderBottomWidth: 0.5, borderBottomColor: "#e2e8f0" },
-  th: { backgroundColor: "#f1f5f9", color: "#475569", fontWeight: 700 },
-  sub: { backgroundColor: "#f8fafc", fontWeight: 700 },
-  cell: { paddingHorizontal: 4, maxLines: 1, textOverflow: "ellipsis" },
-  chips: { height: 3 * U, flexDirection: "row", flexWrap: "wrap", alignContent: "flex-start", gap: 5 },
-  chip: { borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 6 },
-  note: { height: 2 * U, color: "#64748b", paddingTop: 4 },
-  part: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 2 },
-  partText: { fontSize: 13, fontWeight: 700, color: TEAL },
-  heading: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 2 },
-  headingBox: { height: 22, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#f0fdfa", borderLeftWidth: 3, borderLeftColor: TEAL, paddingHorizontal: 6 },
-  foot: { position: "absolute", left: 30, right: 30, bottom: 14, flexDirection: "row", justifyContent: "space-between", color: "#94a3b8", fontSize: 7 },
-});
+// A4 landscape, in points.
+const PAGE_W = 841.89;
+const PAGE_H = 595.28;
+const LEFT = 30;
+const WIDTH = PAGE_W - 2 * LEFT;
+const TOP = 26;
+/** Where the first block starts: the head is 38 high plus 10 below it. */
+const BODY_TOP = TOP + 48;
 
 export const STATUS_TEXT: Record<BookingStatus, string> = {
   HOLD: "Paying",
@@ -92,65 +120,6 @@ function tableBlocks(cols: Col[], rows: string[][], total: string[] | undefined,
     ...rows.map((cells) => block({ k: "row", cols, cells }, { repeat })),
     ...(total ? [block({ k: "row", cols, cells: total, look: "sub" }, { repeat })] : []),
   ];
-}
-
-function ItemView({ item }: { item: Item }) {
-  switch (item.k) {
-    case "cards":
-      return (
-        <View style={s.cards}>
-          {item.cards.map(([k, v]) => (
-            <View key={k} style={s.card}>
-              <Text style={s.muted}>{k}</Text>
-              <Text style={s.cardValue}>{v}</Text>
-            </View>
-          ))}
-        </View>
-      );
-    case "h2":
-      return (
-        <View style={s.h2}>
-          <Text style={s.h2Text}>{item.text}</Text>
-        </View>
-      );
-    case "part":
-      return (
-        <View style={s.part}>
-          <Text style={s.partText}>{item.text}</Text>
-        </View>
-      );
-    case "heading":
-      return (
-        <View style={s.heading}>
-          <View style={s.headingBox}>
-            <Text style={{ fontWeight: 700, fontSize: 9 }}>{item.title}</Text>
-            <Text style={s.muted}>{item.detail}</Text>
-          </View>
-        </View>
-      );
-    case "row":
-      return (
-        <View style={[s.tr, item.look ? s[item.look] : {}]}>
-          {item.cells.map((c, i) => (
-            <Text key={i} style={[s.cell, { width: `${item.cols[i].width}%`, textAlign: item.cols[i].right ? "right" : "left" }]}>
-              {c}
-            </Text>
-          ))}
-        </View>
-      );
-    case "chips":
-      return (
-        <View style={s.chips}>
-          {item.chips.map((c) => (
-            <Text key={c} style={s.chip}>
-              {c}
-            </Text>
-          ))}
-        </View>
-      );
-    case "note":
-      return <Text style={s.note}>{item.text}</Text>;
-  }
 }
 
 const rupees = (paise: number) => formatPaise(paise);
@@ -299,46 +268,150 @@ export function planBookingPdf(data: ShopReport): Item[][] {
   return paginate(blocks, PAGE_UNITS);
 }
 
-export function BookingPdf({ data, generatedAt }: { data: ShopReport; generatedAt: Date }) {
-  const { range } = data;
-  const rangeText =
-    range.from === range.to
-      ? formatIstDate(istDateHourToUtc(range.from, 12))
-      : `${formatIstDate(istDateHourToUtc(range.from, 12))} – ${formatIstDate(istDateHourToUtc(range.to, 12))}`;
-  const pages = planBookingPdf(data);
+type Doc = InstanceType<typeof PDFDocument>;
+type TextOpts = { width?: number; align?: "left" | "right" | "center"; font?: string; size?: number; color?: string };
 
-  // Pages are planned to fit, so the library never splits one (wrap={false}): that keeps big ranges fast.
-  return (
-    <Document title={`${data.shopName} bookings ${rangeText}`} author="RYDER">
-      {pages.map((items, p) => (
-        <Page key={p} size="A4" orientation="landscape" style={s.page} wrap={false}>
-          <View style={s.head}>
-            <View>
-              <Text style={s.brand}>RYDER</Text>
-              <Text style={s.title}>{data.shopName} · Bookings</Text>
-            </View>
-            <Text style={[s.muted, { textAlign: "right" }]}>
-              {rangeText}
-              {"\n"}Generated {formatIstDateTime(generatedAt)} IST
-            </Text>
-          </View>
-          {items.map((item, i) => (
-            <ItemView key={i} item={item} />
-          ))}
-          <View style={s.foot}>
-            <Text>
-              RYDER · {data.shopName} · {rangeText}
-            </Text>
-            <Text>
-              Page {p + 1} of {pages.length}
-            </Text>
-          </View>
-        </Page>
-      ))}
-    </Document>
-  );
+/**
+ * Width of `text` in points. Text is drawn without kerning or ligatures (features: []), so its width is exactly
+ * the sum of its characters' widths: each character is measured once and cached, which keeps long PDFs fast.
+ */
+const charWidths = new Map<string, number>();
+function textWidth(doc: Doc, font: string, size: number, text: string): number {
+  let w = 0;
+  for (const ch of text) {
+    const key = font + ch;
+    let cw = charWidths.get(key);
+    if (cw === undefined) {
+      cw = doc.font(font).fontSize(1000).widthOfString(ch) / 1000;
+      charWidths.set(key, cw);
+    }
+    w += cw;
+  }
+  return w * size;
 }
 
+/** One line of text at (x, y): never wraps; cut with "…" if it doesn't fit `width`. No ligatures, so the text stays searchable. */
+function line(doc: Doc, text: string, x: number, y: number, o: TextOpts = {}) {
+  const font = o.font ?? "r";
+  const size = o.size ?? 8;
+  let t = text;
+  if (o.width !== undefined && textWidth(doc, font, size, t) > o.width) {
+    while (t.length > 1 && textWidth(doc, font, size, `${t}…`) > o.width) t = t.slice(0, -1);
+    t = `${t.trimEnd()}…`;
+  }
+  doc.font(font).fontSize(size).fillColor(o.color ?? INK);
+  doc.text(t, x, y, { width: o.width, align: o.align ?? "left", lineBreak: false, features: [] });
+}
+
+function drawItem(doc: Doc, item: Item, y: number) {
+  switch (item.k) {
+    case "cards": {
+      const gap = 8;
+      const w = (WIDTH - gap * (item.cards.length - 1)) / item.cards.length;
+      item.cards.forEach(([label, value], i) => {
+        const x = LEFT + i * (w + gap);
+        doc.roundedRect(x, y, w, 4 * U - 8, 6).lineWidth(1).strokeColor(LINE).stroke();
+        line(doc, label, x + 7, y + 7, { width: w - 14, color: MUTED });
+        line(doc, value, x + 7, y + 20, { width: w - 14, font: "b", size: 14 });
+      });
+      return;
+    }
+    case "h2":
+      line(doc, item.text, LEFT, y + 2 * U - 18, { font: "b", size: 10 });
+      return;
+    case "part":
+      line(doc, item.text, LEFT, y + 2 * U - 20, { font: "b", size: 13, color: TEAL });
+      return;
+    case "heading": {
+      const top = y + 2 * U - 2 - 22;
+      doc.rect(LEFT, top, WIDTH, 22).fillColor("#f0fdfa").fill();
+      doc.rect(LEFT, top, 3, 22).fillColor(TEAL).fill();
+      const detailW = Math.min(textWidth(doc, "r", 8, item.detail) + 2, WIDTH / 2);
+      line(doc, item.title, LEFT + 9, top + 5, { font: "b", size: 9, width: WIDTH - detailW - 24 });
+      line(doc, item.detail, LEFT + WIDTH - 6 - detailW, top + 6, { width: detailW, color: MUTED, align: "right" });
+      return;
+    }
+    case "row": {
+      if (item.look) doc.rect(LEFT, y, WIDTH, U).fillColor(item.look === "th" ? "#f1f5f9" : "#f8fafc").fill();
+      doc.moveTo(LEFT, y + U - 0.25).lineTo(LEFT + WIDTH, y + U - 0.25).lineWidth(0.5).strokeColor(LINE).stroke();
+      let x = LEFT;
+      item.cells.forEach((cell, i) => {
+        const col = item.cols[i];
+        const w = (WIDTH * col.width) / 100;
+        line(doc, cell, x + 4, y + 3, {
+          width: w - 8,
+          align: col.right ? "right" : "left",
+          font: item.look ? "b" : "r",
+          color: item.look === "th" ? "#475569" : INK,
+        });
+        x += w;
+      });
+      return;
+    }
+    case "chips": {
+      let x = LEFT;
+      let top = y;
+      for (const chip of item.chips) {
+        const w = textWidth(doc, "r", 8, chip) + 12;
+        if (x + w > LEFT + WIDTH) {
+          x = LEFT;
+          top += 20;
+        }
+        doc.roundedRect(x, top, w, 15, 7.5).lineWidth(1).strokeColor(LINE).stroke();
+        line(doc, chip, x + 6, top + 3);
+        x += w + 5;
+      }
+      return;
+    }
+    case "note":
+      doc.font("r").fontSize(8).fillColor(MUTED).text(item.text, LEFT, y + 4, { width: WIDTH, height: 2 * U - 4, features: [] });
+      return;
+  }
+}
+
+/** Renders the booking PDF. Pages come from `planBookingPdf`, so nothing is ever split by the PDF library. */
 export function renderBookingPdf(data: ShopReport, generatedAt: Date): Promise<Buffer> {
-  return renderToBuffer(<BookingPdf data={data} generatedAt={generatedAt} />);
+  const { range } = data;
+  const day = (d: string) => formatIstDate(istDateHourToUtc(d, 12));
+  const rangeText = range.from === range.to ? day(range.from) : `${day(range.from)} – ${day(range.to)}`;
+  const pages = planBookingPdf(data);
+
+  const doc = new PDFDocument({
+    size: "A4",
+    layout: "landscape",
+    margin: 0,
+    autoFirstPage: false,
+    info: { Title: `${data.shopName} bookings ${rangeText}`, Author: "RYDER" },
+  });
+  const { regular, bold } = pdfFonts();
+  doc.registerFont("r", regular);
+  doc.registerFont("b", bold);
+  const chunks: Buffer[] = [];
+  doc.on("data", (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+
+  pages.forEach((items, p) => {
+    doc.addPage({ size: "A4", layout: "landscape", margin: 0 });
+    // Head: brand and shop on the left, range and time on the right, teal line under it.
+    line(doc, "RYDER", LEFT, TOP, { font: "b", size: 11, color: TEAL });
+    line(doc, `${data.shopName} · Bookings`, LEFT, TOP + 13, { font: "b", size: 15, width: WIDTH * 0.62 });
+    line(doc, rangeText, LEFT + WIDTH * 0.62, TOP + 10, { width: WIDTH * 0.38, align: "right", color: MUTED });
+    line(doc, `Generated ${formatIstDateTime(generatedAt)} IST`, LEFT + WIDTH * 0.62, TOP + 21, { width: WIDTH * 0.38, align: "right", color: MUTED });
+    doc.rect(LEFT, TOP + 36, WIDTH, 2).fillColor(TEAL).fill();
+
+    let y = BODY_TOP;
+    for (const item of items) {
+      drawItem(doc, item, y);
+      y += UNITS[item.k] * U;
+    }
+
+    const footY = PAGE_H - 14 - 9;
+    line(doc, `RYDER · ${data.shopName} · ${rangeText}`, LEFT, footY, { size: 7, color: "#94a3b8", width: WIDTH * 0.7 });
+    line(doc, `Page ${p + 1} of ${pages.length}`, LEFT + WIDTH * 0.7, footY, { size: 7, color: "#94a3b8", width: WIDTH * 0.3, align: "right" });
+  });
+  doc.end();
+  return done;
 }

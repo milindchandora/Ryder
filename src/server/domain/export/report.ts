@@ -170,5 +170,5 @@ export function openHoursInRange(days: { weekday: number }[], minutesByWeekday: 
   return days.reduce((n, d) => n + (minutesByWeekday.get(d.weekday) ?? 0), 0) / 60;
 }
 
-/** The longest range one PDF covers; bigger ranges are split by the owner. TODO(§12): background job for large ranges. */
-export const MAX_EXPORT_DAYS = 366;
+/** The longest range one PDF covers (D-59): 3 months, i.e. 92 days, enough for any three calendar months. */
+export const MAX_EXPORT_DAYS = 92;

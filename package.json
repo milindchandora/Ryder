@@ -21,9 +21,9 @@
     "load:check": "tsx --conditions=react-server --env-file=.env.local scripts/load/check.ts"
   },
   "dependencies": {
-    "@react-pdf/renderer": "^4.9.2",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

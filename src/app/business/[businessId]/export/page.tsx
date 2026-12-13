@@ -30,13 +30,14 @@ async function Export({ params }: Props) {
     { label: "This month", from: monthStart(today, 0), to: addIstDays(monthStart(today, 1), -1) },
     { label: "Last month", from: monthStart(today, -1), to: addIstDays(monthStart(today, 0), -1) },
     { label: "Last 7 days", from: addIstDays(today, -6), to: today },
+    { label: "Last 3 months", from: monthStart(today, -2), to: today },
   ];
 
   return (
     <div className="mx-auto max-w-md space-y-4">
       <div>
         <h2 className="text-lg font-semibold">Booking PDF</h2>
-        <p className="text-sm text-neutral-600">Every booking, day by day and vehicle by vehicle, in one file. Works even if your shop is locked.</p>
+        <p className="text-sm text-neutral-600">Every booking, day by day and vehicle by vehicle, in one file. Up to 3 months at a time. Works even if your shop is locked.</p>
       </div>
       <ExportForm businessId={businessId} presets={presets} />
     </div>
