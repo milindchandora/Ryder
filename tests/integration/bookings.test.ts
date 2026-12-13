@@ -611,3 +611,92 @@ describe("choosing one vehicle of a same-model card (D-45)", () => {
     expect(again).toMatchObject({ ok: false });
   });
 });
+
+describe("give another vehicle (D-64)", () => {
+  async function addVehicle(reg: string, hourly: string, day: string, fee = "50") {
+    const [type] = await db.select().from(vehicleTypes).limit(1);
+    const v = await createVehicle(
+      db,
+      businessId,
+      { vehicleTypeId: type.id, brand: "Honda", model: reg.endsWith("1") ? "Activa" : "Shine", registrationNumber: reg, modelYear: "", description: "", hourlyPrice: hourly, dayPrice: day, reservationFee: fee, minDurationHours: "1", securityDeposit: "2000" },
+      new Date(NOW),
+    );
+    if (!v.ok) throw new Error(v.error);
+    return v.vehicleId;
+  }
+
+  /** First customer 12–15 is 1 hour late; the next booked 15:30–19:30 (₹240) is waiting at 16:00. */
+  async function waiting() {
+    const [second] = await db.insert(users).values({ phone: "+919000000404", name: "Ravi" }).returning();
+    const first = await confirmed(12, 15);
+    const next = await confirmed(15.5, 19.5, second.id);
+    setNow("2026-12-09T06:30:00Z");
+    await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
+    setNow("2026-12-09T10:30:00Z"); // 16:00 IST, the Activa isn't back
+    return { first, next };
+  }
+
+  it("lists free vehicles with their rent; skips ones cheaper than the fee paid, busy ones and the booked one", async () => {
+    const twin = await addVehicle("GJ06AA0201", "60", "500"); // same prices
+    const dear = await addVehicle("GJ06AA0202", "80", "600"); // 4 h = ₹320
+    await addVehicle("GJ06AA0203", "20", "100", "20"); // 4 h = ₹80, below the ₹100 fee already paid
+    const busy = await addVehicle("GJ06AA0204", "60", "500");
+    const { next } = await waiting();
+    const [other] = await db.insert(users).values({ phone: "+919000000405" }).returning();
+    const h = await createHold({ db, clock: t.clock }, { customerId: other.id, vehicleId: busy, start: istDateMinuteToUtc(TODAY, 17 * 60), end: istDateMinuteToUtc(TODAY, 18 * 60) });
+    expect(h.ok).toBe(true);
+    const { swapOptions } = await import("@/server/bookings/swap");
+    const opts = await swapOptions(db, businessId, next, t.clock());
+    expect(opts.map((o) => [o.vehicleId, o.rentPaise, o.differencePaise])).toEqual([
+      [twin, 24000, 0],
+      [dear, 32000, 8000],
+    ]);
+  });
+
+  it("a dearer vehicle needs the customer's agreement; then the booking, its time and the SMS move to it", async () => {
+    const dear = await addVehicle("GJ06AA0202", "80", "600");
+    const { first, next } = await waiting();
+    const { swapVehicle } = await import("@/server/bookings/swap");
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: false })).toMatchObject({ ok: false });
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: true })).toEqual({ ok: true });
+    const b = await booking(next);
+    expect(b).toMatchObject({ vehicleId: dear, status: "CONFIRMED", rentPaise: 32000, reservationFeePaise: 10000, balancePaise: 22000, hourlyPricePaise: 8000, securityDepositPaise: 200000 });
+    const [occ] = await db.select().from(vehicleOccupancy).where(eq(vehicleOccupancy.bookingId, next));
+    expect(occ.vehicleId).toBe(dear);
+    expect(await outbox(next)).toContain("customerVehicleChanged");
+    const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, next));
+    expect(events.some((e) => e.reason?.startsWith("Vehicle changed") && e.actorUserId === ownerId)).toBe(true);
+    // The late customer still pays their late charge; the swapped customer's pickup and return work as usual.
+    setNow("2026-12-09T10:40:00Z");
+    expect(await markReturn(deps, businessId, first, ownerId, {})).toEqual({ ok: true });
+    expect((await booking(first)).lateChargeCalculatedPaise).toBe(7500);
+    expect(await markPickup(deps, businessId, next, ownerId, { documentsVerified: true })).toEqual({ ok: true });
+    setNow("2026-12-09T14:20:00Z"); // 19:50 IST, 20 min late: 2 quarters × 25% of ₹80
+    await markReturn(deps, businessId, next, ownerId, {});
+    expect((await booking(next)).lateChargeCalculatedPaise).toBe(4000);
+  });
+
+  it("a same-price vehicle changes nothing but the vehicle; a vehicle taken meanwhile is refused", async () => {
+    const twin = await addVehicle("GJ06AA0201", "60", "500");
+    const other2 = await addVehicle("GJ06AA0205", "60", "500");
+    const { next } = await waiting();
+    const { swapVehicle } = await import("@/server/bookings/swap");
+    const [other] = await db.insert(users).values({ phone: "+919000000406" }).returning();
+    await createHold({ db, clock: t.clock }, { customerId: other.id, vehicleId: other2, start: istDateMinuteToUtc(TODAY, 18 * 60), end: istDateMinuteToUtc(TODAY, 19 * 60) });
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: other2, customerAgreed: false })).toEqual({
+      ok: false,
+      error: "That vehicle was just booked for this time. Pick another.",
+    });
+    expect((await booking(next)).vehicleId).toBe(vehicleId);
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: twin, customerAgreed: false })).toEqual({ ok: true });
+    expect(await booking(next)).toMatchObject({ vehicleId: twin, rentPaise: 24000, balancePaise: 14000 });
+  });
+
+  it("only the booking's own shop, and only before pickup", async () => {
+    const twin = await addVehicle("GJ06AA0201", "60", "500");
+    const { first, next } = await waiting();
+    const { swapVehicle } = await import("@/server/bookings/swap");
+    expect(await swapVehicle(deps, "00000000-0000-0000-0000-000000000000", next, ownerId, { vehicleId: twin, customerAgreed: true })).toMatchObject({ ok: false });
+    expect(await swapVehicle(deps, businessId, first, ownerId, { vehicleId: twin, customerAgreed: true })).toMatchObject({ ok: false }); // already out
+  });
+});

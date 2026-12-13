@@ -5,6 +5,7 @@ import { authorizeShop } from "@/server/auth/dal";
 import type { FormState } from "@/components/action-form";
 import { bookingDeps } from "@/server/bookings";
 import { acceptBooking, declineBooking, markPickup, markReturn } from "@/server/bookings/shop-actions";
+import { swapVehicle } from "@/server/bookings/swap";
 import { parseRupeesToPaise } from "@/lib/money";
 
 // Every action: authorizeShop("booking.handle") — login, role, own shop, shop state — then the booking service.
@@ -40,4 +41,12 @@ export async function returnAction(businessId: string, bookingId: string, _prev:
     collectedPaise = p;
   }
   return run(businessId, (u) => markReturn(bookingDeps(), businessId, bookingId, u, { collectedPaise }), "Marked as returned.");
+}
+
+/** D-64: give the waiting customer another free vehicle of the shop. */
+export async function swapVehicleAction(businessId: string, bookingId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const vehicleId = fd.get("vehicle");
+  if (typeof vehicleId !== "string" || !vehicleId) return { error: "Pick the vehicle to give instead." };
+  const customerAgreed = fd.get("agreed") === "on";
+  return run(businessId, (u) => swapVehicle(bookingDeps(), businessId, bookingId, u, { vehicleId, customerAgreed }), "Vehicle changed. The customer has been sent the new details.");
 }

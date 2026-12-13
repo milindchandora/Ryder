@@ -9,12 +9,13 @@ import { db } from "@/server/db";
 import { loadBookingContext } from "@/server/bookings/core";
 import { lateChargeNow, waitDiscountFor, PICKUP_EARLY_MINUTES } from "@/server/bookings/shop-actions";
 import { vehicleStillOut } from "@/server/bookings/queries";
+import { swapOptions } from "@/server/bookings/swap";
 import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
 import { formatDuration, formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise, paiseToRupeeInput } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
-import { acceptBookingAction, declineBookingAction, pickupAction, returnAction } from "@/app/business/booking-actions";
+import { acceptBookingAction, declineBookingAction, pickupAction, returnAction, swapVehicleAction } from "@/app/business/booking-actions";
 
 type Props = { params: Promise<{ businessId: string; bookingId: string }> };
 
@@ -36,6 +37,7 @@ async function BookingDetail({ params }: Props) {
 
   const discount = b.status === "CONFIRMED" ? await waitDiscountFor(db, b) : null;
   const stillOut = b.status === "CONFIRMED" ? await vehicleStillOut(db, b.vehicleId, b.startAt) : null;
+  const swaps = b.status === "CONFIRMED" ? await swapOptions(db, businessId, b.id, now) : [];
   const lateNow = b.status === "ACTIVE" ? lateChargeNow(b, now) : 0;
   const balanceDue = b.balancePaise - (b.status === "CONFIRMED" ? (discount?.paise ?? 0) : b.waitDiscountPaise);
 
@@ -79,7 +81,7 @@ async function BookingDetail({ params }: Props) {
         <Card title="Pickup">
           {stillOut && (
             <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">
-              This vehicle is still out with the previous customer (due back {formatIstTime(stillOut.endAt)}). Mark that return first.
+              This vehicle is still out with the previous customer (due back {formatIstTime(stillOut.endAt)}). Mark that return first, or give the customer another vehicle below.
             </p>
           )}
           {discount && (
@@ -97,6 +99,54 @@ async function BookingDetail({ params }: Props) {
               </label>
             </ActionForm>
           )}
+        </Card>
+      )}
+
+      {b.status === "CONFIRMED" && (
+        <Card title="Give another vehicle">
+          <details open={!!stillOut}>
+            <summary className="cursor-pointer text-sm text-neutral-700">
+              {stillOut ? "The booked vehicle isn't back. Give the customer another one that's free now." : "Booked vehicle not available? Give the customer another one."}
+            </summary>
+            {swaps.length === 0 ? (
+              <p className="mt-3 text-sm text-neutral-600">No other vehicle is free for the rest of this booking.</p>
+            ) : (
+              <ActionForm
+                action={swapVehicleAction.bind(null, businessId, b.id)}
+                submitLabel="Give this vehicle instead"
+                pendingLabel="Changing…"
+                className="mt-3 space-y-3"
+              >
+                <fieldset className="space-y-2">
+                  {swaps.map((o, i) => (
+                    <label key={o.vehicleId} className="flex items-start gap-2 rounded-lg border border-neutral-200 p-2 text-sm">
+                      <input type="radio" name="vehicle" value={o.vehicleId} defaultChecked={i === 0} className="mt-1" />
+                      <span>
+                        <span className="font-medium">{o.brand} {o.model}</span> · <span className="font-mono">{o.registrationNumber}</span>
+                        <br />
+                        <span className="text-neutral-600">
+                          Rent {formatPaise(o.rentPaise)} ·{" "}
+                          {o.differencePaise === 0
+                            ? "same rent, nothing extra"
+                            : o.differencePaise > 0
+                              ? `customer pays ${formatPaise(o.differencePaise)} more at the shop`
+                              : `customer pays ${formatPaise(-o.differencePaise)} less at the shop`}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="agreed" className="mt-0.5" />
+                  <span>The customer agreed to the new rent (needed only when it costs more).</span>
+                </label>
+                <p className="text-xs text-neutral-500">
+                  Same booked times. The reservation fee already paid stays the same; the balance changes with the new rent.
+                  The late return rule now uses this vehicle&apos;s hourly price. The customer gets an SMS with the new details.
+                </p>
+              </ActionForm>
+            )}
+          </details>
         </Card>
       )}
 

@@ -56,6 +56,13 @@ export const SMS = {
     text: (v: Vehicle, b: Booking) =>
       `RYDER: Your booking for ${ride(v)}, ${when(b)} was not confirmed. Your reservation fee of ${formatPaise(b.reservationFeePaise)} will be refunded. ${REFUND_TIME}`,
   },
+  /** D-64: the shop gave the customer another vehicle (the booked one wasn't back). */
+  customerVehicleChanged: {
+    dltId: "",
+    text: (from: Vehicle, to: Vehicle, b: Booking & { rentPaise: number }, shopName: string) =>
+      `RYDER: ${shopName} has given you ${ride(to)} instead of ${ride(from)} for ${when(b)}. ` +
+      `Total rent ${formatPaise(b.rentPaise)}; pay ${formatPaise(b.balancePaise)} at the shop.`,
+  },
   customerPickupReminder: {
     dltId: "",
     text: (v: Vehicle, b: Booking, shop: { name: string; directions: string }) =>
