@@ -21,7 +21,10 @@ export function PayButton(props: {
   bookingId: string;
   keyId: string;
   orderId: string;
+  /** Reservation fee + convenience fee (D-63). */
   amountPaise: number;
+  /** D-63: online payment charge included in `amountPaise` (shown only as a note, owner's choice). */
+  convenienceFeePaise: number;
   phone: string;
   name: string | null;
   description: string;
@@ -117,8 +120,13 @@ export function PayButton(props: {
         </label>
       )}
       <button type="button" onClick={pay} disabled={busy || !ready} className={`${BUTTON.primary} w-full`}>
-        {busy ? "Waiting for payment…" : `Pay ${formatPaise(props.amountPaise)}* now`}
+        {busy ? "Waiting for payment…" : `Pay ${formatPaise(props.amountPaise)} now`}
       </button>
+      {props.convenienceFeePaise > 0 && (
+        <p className="text-center text-xs text-neutral-600">
+          Includes {formatPaise(props.convenienceFeePaise)} online payment charge. Returned in full if the booking doesn&apos;t go ahead.
+        </p>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>
   );

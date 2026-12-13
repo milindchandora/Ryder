@@ -94,6 +94,23 @@ export const vehicleTypes = pgTable("vehicle_types", {
   createdAt: createdAt(),
 });
 
+/**
+ * D-63: settings for the whole platform, one row (id 1). `payment_fee_bps` is Razorpay's fee on a payment in
+ * basis points, GST included (236 = 2.36%); the customer's convenience fee is worked out from it.
+ */
+export const platformSettings = pgTable(
+  "platform_settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    paymentFeeBps: integer("payment_fee_bps").notNull().default(236),
+    updatedAt: tsz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("platform_settings_one_row", sql`${t.id} = 1`),
+    check("platform_settings_fee_bps", sql`${t.paymentFeeBps} BETWEEN 0 AND 1000`),
+  ],
+);
+
 export const plans = pgTable(
   "plans",
   {
@@ -356,6 +373,8 @@ export const bookings = pgTable(
     bufferMin: integer("buffer_min").notNull(),
     /** Late charge % per started 15 minutes at booking time; null = the shop had it switched off. */
     lateChargePercent: integer("late_charge_percent"),
+    /** D-63: online payment charge the customer pays on top of the reservation fee; covers Razorpay's fee. */
+    convenienceFeePaise: integer("convenience_fee_paise").notNull().default(0),
     // MANUAL mode: the shop must answer before this (D-16).
     acceptDeadline: tsz("accept_deadline"),
     acceptReminderSentAt: tsz("accept_reminder_sent_at"),
@@ -390,6 +409,7 @@ export const bookings = pgTable(
     // The sweeper retries refunds of bookings RYDER cancelled every minute; those are few, so index only them.
     index("bookings_platform_cancelled_idx").on(t.id).where(sql`${t.status} = 'CANCELLED_BY_PLATFORM'`),
     check("bookings_range", sql`${t.startAt} < ${t.endAt}`),
+    check("bookings_convenience_fee", sql`${t.convenienceFeePaise} >= 0`),
     check("bookings_minutes_half_hours", sql`${t.minutes} > 0 AND ${t.minutes} % 30 = 0`),
     check("bookings_money", sql`${t.rentPaise} >= ${t.reservationFeePaise} AND ${t.balancePaise} = ${t.rentPaise} - ${t.reservationFeePaise}`),
     check("bookings_wait_discount", sql`${t.waitDiscountPaise} >= 0 AND ${t.waitDiscountPaise} <= ${t.balancePaise}`),

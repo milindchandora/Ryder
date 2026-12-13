@@ -88,6 +88,11 @@ async function Booking({ params }: Props) {
           </p>
         )}
         {payment && PAYMENT_NOTE[payment.status] && <p className="mt-3 text-sm text-neutral-700">{PAYMENT_NOTE[payment.status]}</p>}
+        {payment && payment.status !== "CREATED" && payment.status !== "FAILED" && b.convenienceFeePaise > 0 && (
+          <p className="mt-1 text-xs text-neutral-600">
+            Paid online: {formatPaise(payment.amountPaise)}, including {formatPaise(b.convenienceFeePaise)} online payment charge.
+          </p>
+        )}
       </div>
 
       <div className={`${CARD} p-5`}>

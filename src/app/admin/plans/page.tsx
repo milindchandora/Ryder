@@ -4,7 +4,9 @@ import { db } from "@/server/db";
 import { listPlansForAdmin } from "@/server/admin/queries";
 import { boosterRatePaise } from "@/server/domain/subscription/booster";
 import { formatPaise } from "@/lib/money";
-import { savePlanAction } from "../actions";
+import { savePaymentFeeAction, savePlanAction } from "../actions";
+import { getPlatformSettings } from "@/server/platform/settings";
+import { convenienceFeePaise } from "@/server/domain/pricing/convenience";
 import { AdminPage, PageTitle } from "../ui";
 
 export default function PlansPage() {
@@ -42,6 +44,9 @@ function PlanFields({ name, maxVehicles, priceRupees, isActive }: { name?: strin
 async function Plans() {
   await requireAdmin();
   const rows = await listPlansForAdmin(db);
+  const settings = await getPlatformSettings(db);
+  const pct = (settings.paymentFeeBps / 100).toFixed(2);
+  const example = (rupees: number) => `₹${rupees} → ${formatPaise(convenienceFeePaise(rupees * 100, settings.paymentFeeBps))}`;
   return (
     <div className="max-w-3xl space-y-6">
       <PageTitle title="Plans" note="monthly recharges by vehicle limit (D-18, D-50)" />
@@ -72,6 +77,21 @@ async function Plans() {
         <h2 className="mb-3 font-semibold">Add a plan</h2>
         <ActionForm action={savePlanAction.bind(null, null)} submitLabel="Add plan" pendingLabel="Adding…" className="space-y-3">
           <PlanFields />
+        </ActionForm>
+      </section>
+      {/* D-63: customers pay a convenience fee that covers Razorpay's fee; this is Razorpay's rate. */}
+      <section className="rounded-xl border border-neutral-200 p-4">
+        <h2 className="font-semibold">Online payment charge</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          Customers pay this on top of the reservation fee so Razorpay&apos;s fee costs neither RYDER nor the shop. Enter
+          Razorpay&apos;s rate with GST ({pct}% now). Examples: {example(100)}, {example(150)}, {example(200)}. Changes apply to new
+          checkouts only.
+        </p>
+        <ActionForm action={savePaymentFeeAction} submitLabel="Save rate" className="mt-3 flex items-end gap-3">
+          <label className="space-y-1 text-sm">
+            <span className="font-medium text-neutral-600">Razorpay rate, %</span>
+            <input name="percent" inputMode="decimal" defaultValue={pct} required className={`${FIELD} w-28`} />
+          </label>
         </ActionForm>
       </section>
     </div>

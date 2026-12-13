@@ -406,6 +406,7 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
     expect((await pay(confirmed)).status).toBe("REFUNDED");
     const [transfer] = await db.select().from(shopTransfers).where(eq(shopTransfers.bookingId, confirmed));
     expect(transfer.reversedAt).not.toBeNull();
+    expect(transfer.amountPaise).toBe(10000); // D-63: the shop gets the full reservation fee, not the convenience fee
     expect(transfer.onHoldUntil).toEqual(at("2026-12-10", 12)); // D-57: held until its pickup time
     expect(await status(waiting)).toBe("CANCELLED_BY_PLATFORM");
     expect((await pay(waiting)).status).toBe("RELEASED");
@@ -439,18 +440,18 @@ describe("locking with bookings (D-21, §10.5.4)", () => {
 
     await db.update(businesses).set({ trialEndsAt: new Date("2026-11-20T18:30:00Z") }).where(eq(businesses.id, businessId));
     expect(await advanceSubscriptions(deps)).toMatchObject({ locked: 1, bookingsCancelled: 2 });
-    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 236 }); // 2.36% of ₹100
+    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 244 }); // 2.36% of ₹103 (fee + convenience fee)
     expect((await listCancellationFees(db, businessId)).map((f) => f.bookingId)).toEqual([captured]);
     await advanceSubscriptions(deps); // running again adds nothing
-    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 236 });
+    expect(await owedCancellationFees(db, businessId)).toEqual({ count: 1, totalPaise: 244 });
 
     // The locked shop recharges: the plan plus the fee, on its own line.
     const o = await startSubscriptionPayment(deps, businessId, starter);
     if (!o.ok) throw new Error(o.error);
-    expect(o.cancellationFees).toEqual({ count: 1, totalPaise: 236 });
-    expect(o.amountPaise).toBe(o.planPaise + 236);
+    expect(o.cancellationFees).toEqual({ count: 1, totalPaise: 244 });
+    expect(o.amountPaise).toBe(o.planPaise + 244);
     const [row] = await db.select().from(subscriptionPayments).where(eq(subscriptionPayments.razorpayOrderId, o.orderId));
-    expect(row.cancellationFeesPaise).toBe(236);
+    expect(row.cancellationFeesPaise).toBe(244);
     expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured"))).toBe("PAID");
     expect(await owedCancellationFees(db, businessId)).toEqual({ count: 0, totalPaise: 0 });
     expect((await listCancellationFees(db, businessId))[0].paidAt).not.toBeNull();

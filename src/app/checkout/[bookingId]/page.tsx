@@ -84,6 +84,7 @@ async function Checkout({ params, searchParams }: Props) {
             keyId={getPaymentGateway().keyId}
             orderId={payment.razorpayOrderId}
             amountPaise={payment.amountPaise}
+            convenienceFeePaise={b.convenienceFeePaise}
             phone={ctx.customer.phone}
             name={ctx.customer.name}
             description={`Reservation fee: ${ctx.vehicle.brand} ${ctx.vehicle.model} at ${ctx.shop.name}`}

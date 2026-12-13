@@ -43,7 +43,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 261 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 269 tests: unit + integration against a real PostgreSQL database
 npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
 npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages

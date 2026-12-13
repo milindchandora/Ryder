@@ -11,6 +11,7 @@ import { z } from "zod";
 import { savePlan } from "@/server/admin/plans";
 import { restoreShop, restoreVehicle, suspendShop, suspendVehicle } from "@/server/admin/suspend";
 import { bookingDeps } from "@/server/bookings";
+import { setPaymentFeeBps } from "@/server/platform/settings";
 
 /** Every admin action: logged in AND admin, checked on the server. */
 async function asAdmin(fn: () => Promise<Result>, message: string): Promise<FormState> {
@@ -55,6 +56,19 @@ export async function savePlanAction(planId: string | null, _prev: FormState, fd
     () => savePlan(db, planId, { name, maxVehicles, pricePaise: priceRupees * 100, isActive: isActive === "on" }),
     planId ? "Plan saved." : "Plan added.",
   );
+}
+
+/** D-63: Razorpay's fee rate (%, GST included) that the customer's convenience fee covers. 0 = no fee. */
+export async function savePaymentFeeAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const pct = z.coerce.number().min(0).max(10).safeParse(fd.get("percent"));
+  if (!pct.success || !/^\d{1,2}(\.\d{1,2})?$/.test(String(fd.get("percent")).trim())) {
+    return { error: "Enter a percentage between 0 and 10, with at most 2 decimals (e.g. 2.36)." };
+  }
+  const bps = Math.round(pct.data * 100);
+  return asAdmin(async () => {
+    await setPaymentFeeBps(db, bps, systemClock());
+    return { ok: true };
+  }, "Saved. New checkouts use it.");
 }
 
 // D-55: suspend or restore a shop or a vehicle. Suspending cancels and refunds its upcoming bookings at once.

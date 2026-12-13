@@ -148,6 +148,13 @@
       "when": 1797196808504,
       "tag": "0020_cancellation_fees",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797197234366,
+      "tag": "0021_convenience_fee",
+      "breakpoints": true
     }
   ]
 }

@@ -166,8 +166,10 @@ describe("checkout", () => {
     if (!c.ok) return;
     expect((await booking(c.bookingId)).status).toBe("HOLD");
     const p = await payment(c.bookingId);
-    expect(p).toMatchObject({ status: "CREATED", amountPaise: 10000 });
-    expect(gateway.orders.get(p.razorpayOrderId)).toBe(10000);
+    // D-63: ₹100 reservation fee + ₹3 convenience fee for Razorpay's 2.36%; the shop's share stays ₹100.
+    expect(p).toMatchObject({ status: "CREATED", amountPaise: 10300 });
+    expect((await booking(c.bookingId))).toMatchObject({ reservationFeePaise: 10000, convenienceFeePaise: 300 });
+    expect(gateway.orders.get(p.razorpayOrderId)).toBe(10300);
   });
 
   it("refuses a taken slot before creating any order", async () => {

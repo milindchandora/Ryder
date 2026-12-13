@@ -4,6 +4,8 @@
  * both from the checkout success callback and from the webhook, in whichever order they arrive.
  */
 import { and, eq } from "drizzle-orm";
+import { convenienceFeePaise } from "@/server/domain/pricing/convenience";
+import { getPlatformSettings } from "@/server/platform/settings";
 import { bookings, businessMembers, cancellationFees, businessSettings, payments, users, vehicleOccupancy, vehicles } from "@/server/db/schema";
 import { createHold } from "@/server/availability/occupancy";
 import { SMS } from "@/server/integrations/sms/templates";
@@ -56,12 +58,17 @@ export async function startCheckout(
   const [booking] = await deps.db.select().from(bookings).where(eq(bookings.id, hold.bookingId));
 
   try {
+    // D-63: the customer pays the reservation fee plus a convenience fee that covers Razorpay's fee; the shop's
+    // share stays the full reservation fee. Copied onto the booking like every other amount (§7).
+    const convenience = convenienceFeePaise(booking.reservationFeePaise, (await getPlatformSettings(deps.db)).paymentFeeBps);
+    await deps.db.update(bookings).set({ convenienceFeePaise: convenience }).where(eq(bookings.id, booking.id));
+    const amountPaise = booking.reservationFeePaise + convenience;
     const { orderId } = await deps.gateway.createOrder({
-      amountPaise: booking.reservationFeePaise,
+      amountPaise,
       receipt: booking.id,
       notes: { bookingId: booking.id },
     });
-    await deps.db.insert(payments).values({ bookingId: booking.id, razorpayOrderId: orderId, amountPaise: booking.reservationFeePaise });
+    await deps.db.insert(payments).values({ bookingId: booking.id, razorpayOrderId: orderId, amountPaise });
     return { ok: true, bookingId: booking.id };
   } catch (e) {
     console.error("Razorpay order failed", e);
@@ -136,7 +143,7 @@ export async function processPayment(deps: BookingDeps, razorpayPaymentId: strin
     };
 
     if (b.status !== "HOLD") return release("Paid after the hold ended");
-    if (gp.amountPaise !== p.amountPaise) return release("Paid amount didn't match the reservation fee");
+    if (gp.amountPaise !== p.amountPaise) return release("Paid amount didn't match the amount due");
 
     // Secure the slot for good: the occupancy row stops expiring. If someone else took the time after the
     // hold ran out, the database refuses (exclusion constraint) and the payment is released.
