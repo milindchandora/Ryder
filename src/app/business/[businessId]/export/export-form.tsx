@@ -65,7 +65,7 @@ export function ExportForm({ businessId, presets }: { businessId: string; preset
             </strong>{" "}
             in this range · {preview.vehicles} vehicle{preview.vehicles === 1 ? "" : "s"}
             <br />
-            Page 1: totals and one row per vehicle. Then each day with all its bookings by time, then each vehicle.
+            Page 1: totals and one row per vehicle. Then each day with all its bookings by time.
           </>
         ) : (
           <span className="text-red-600">{preview.error}</span>

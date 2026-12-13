@@ -1,7 +1,7 @@
 /**
- * The booking PDF (§12), A4 landscape, in the layout the owner chose (2026-12-12): page 1 totals, one row per
- * vehicle and status counts; then day by day, every booking of the day in pickup order whatever the vehicle
- * (added 2026-12-12); then every vehicle with its own bookings table and subtotal.
+ * The booking PDF (§12), A4 landscape, in the layout the owner chose: page 1 totals, one row per vehicle and
+ * status counts; then day by day, every booking of the day in pickup order whatever the vehicle (D-53).
+ * The vehicle-by-vehicle part was dropped on 2026-12-14 (D-60): page 1 already has each vehicle's totals.
  * Times in IST, 24-hour; amounts in ₹ (Noto Sans, because the PDF's built-in fonts have no ₹ sign).
  *
  * Drawn straight with pdfkit (2026-12-14): every block has a fixed height, pages are planned first
@@ -126,35 +126,6 @@ const rupees = (paise: number) => formatPaise(paise);
 const moneyCells = (m: Money) => [rupees(m.rentPaise), rupees(m.feePaise), rupees(m.balancePaise), m.latePaise ? rupees(m.latePaise) : "—"];
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const BOOKING_COLS: Col[] = [
-  { title: "Booking", width: 9 },
-  { title: "Customer", width: 14 },
-  { title: "Phone", width: 11 },
-  { title: "Pickup", width: 13 },
-  { title: "Return", width: 13 },
-  { title: "Status", width: 14 },
-  { title: "Rent", width: 6.5, right: true },
-  { title: "Fee paid", width: 6.5, right: true },
-  { title: "Balance", width: 6.5, right: true },
-  { title: "Late", width: 6.5, right: true },
-];
-
-function bookingRow(b: ReportBooking): string[] {
-  const m = bookingMoney(b);
-  const sameDay = formatIstDate(b.startAt) === formatIstDate(b.endAt);
-  return [
-    `#${b.id.slice(0, 8).toUpperCase()}`,
-    b.customerName ?? "—",
-    formatPhone(b.customerPhone as E164Phone),
-    formatIstDateTime(b.startAt),
-    sameDay ? formatIstTime(b.endAt) : formatIstDateTime(b.endAt),
-    STATUS_TEXT[b.status],
-    // Bookings the shop didn't serve show their rent in brackets: their fee went back to the customer.
-    counts(b) ? rupees(b.rentPaise) : `(${rupees(b.rentPaise)})`,
-    ...moneyCells(m).slice(1),
-  ];
-}
-
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const DAY_COLS: Col[] = [
@@ -252,18 +223,6 @@ export function planBookingPdf(data: ShopReport): Item[][] {
       ),
     );
   });
-
-  report.sections
-    .filter((x) => x.bookings.length > 0)
-    .forEach((x, i) => {
-      if (i === 0) blocks.push(block({ k: "part", text: "Vehicle by vehicle" }, { newPage: true, keepWithNext: 4 }));
-      blocks.push(
-        ...tableBlocks(BOOKING_COLS, x.bookings.map(bookingRow), [plural(x.bookings.length, "booking"), "", "", "", "", `${x.counted} served`, ...moneyCells(x.money)], {
-          title: `${x.vehicle.label} · ${x.vehicle.registrationNumber}`,
-          detail: x.vehicle.terms,
-        }),
-      );
-    });
 
   return paginate(blocks, PAGE_UNITS);
 }

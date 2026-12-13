@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 18 · Last updated: 2026-12-14
+> Version 19 · Last updated: 2026-12-14
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -140,6 +140,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-57 | 2026-12-12 | **The shop's share is held until pickup.** When a reservation fee is captured, the shop's transfer is created **on hold until the booking's pickup time** (Razorpay Route `on_hold_until`; recorded on the simulated payout until Route is live, D-35). So when RYDER cancels before pickup (lock or suspension, §10.5.4) the share is still with Razorpay and the reversal always works; after release it waits in the shop's Razorpay balance until the next settlement, which also covers a cancellation just after pickup time. A booking confirmed after its pickup time is released at once. Shops are paid at most about a day later than without the hold; a no-show's share is still released at pickup time (OQ-5). Mostly closes OQ-4's risk. Confirm with Razorpay that holds cost nothing extra. Booking window stays today + tomorrow (D-12). |
 | D-58 | 2026-12-14 | **Built and checked for production size.** RYDER is sold to real shops, so it is tested against a separate load database (`ryder_load`, never the dev or test one) with 300 shops, 6,000 vehicles, 50,000 customers and about 1 million bookings over two years. Targets: search < 0.3 s, any page's data < 1 s, a sweeper tick < 1 s. Rules that follow: anything that runs every minute or on every page reads only open bookings through an index, never the whole history; lists never run one query per row; long PDFs are paginated in code (each page laid out once). Every new list, job or report is added to `npm run load:check`. Load-test data is generated, never copied from real customers. |
 | D-59 | 2026-12-14 | **Booking PDF: at most 3 months, and fast.** One PDF covers any range up to **92 days** (any three calendar months); the 1-year option is dropped (owner's choice), so no background generation is needed (§12). Quick picks: Today, This month, Last month, Last 7 days, Last 3 months. The PDF is drawn directly with **pdfkit** (the library the old renderer used underneath, now used on its own), pages planned in code, and Noto Sans loaded without its shaping tables (our text is Latin, digits and ₹): a busy shop's 3 months, 116 pages, take about 2 seconds instead of minutes. Layout and contents unchanged (D-52, D-53). |
+| D-60 | 2026-12-14 | **Booking PDF: summary and day by day only.** The vehicle-by-vehicle part (D-52) is dropped (owner's choice): page 1 already has each vehicle's totals, and the day-by-day part (D-53) lists every booking with its vehicle and number. A busy shop's 3 months is about half the pages it was. |
 
 ---
 

@@ -37,7 +37,7 @@ async function Export({ params }: Props) {
     <div className="mx-auto max-w-md space-y-4">
       <div>
         <h2 className="text-lg font-semibold">Booking PDF</h2>
-        <p className="text-sm text-neutral-600">Every booking, day by day and vehicle by vehicle, in one file. Up to 3 months at a time. Works even if your shop is locked.</p>
+        <p className="text-sm text-neutral-600">Totals per vehicle, then every booking day by day, in one file. Up to 3 months at a time. Works even if your shop is locked.</p>
       </div>
       <ExportForm businessId={businessId} presets={presets} />
     </div>
