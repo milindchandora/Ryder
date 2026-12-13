@@ -16,7 +16,9 @@
     "db:studio": "node --env-file=.env.local node_modules/drizzle-kit/bin.cjs studio",
     "test:integration": "node --env-file=.env.local node_modules/vitest/vitest.mjs run --project integration",
     "test:all": "node --env-file=.env.local node_modules/vitest/vitest.mjs run",
-    "verify:roles": "tsx --conditions=react-server --env-file=.env.local scripts/verify-roles.ts"
+    "verify:roles": "tsx --conditions=react-server --env-file=.env.local scripts/verify-roles.ts",
+    "load:seed": "tsx --env-file=.env.local scripts/load/seed-load.ts",
+    "load:check": "tsx --conditions=react-server --env-file=.env.local scripts/load/check.ts"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",

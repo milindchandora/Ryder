@@ -33,6 +33,7 @@ Launching first in Vadodara, Gujarat.
 - **Side effects after commit.** SMS are written to an outbox table in the same transaction as the booking change and sent afterwards by a sweeper, with retries. A failed SMS never undoes a booking.
 - **Fair late returns.** A late customer pays for every *started* 15 minutes; the next customer, who waited, gets back every *full* 15 minutes — capped at what the shop actually collected, so the shop never loses money.
 - **Subscriptions that never cost anyone a paid day.** A recharge always starts where the paid time ends. Extra vehicles mid-month cost the plan's own price per vehicle for the days left, and end with the month; two days before, the owner gets a text, and afterwards the newest extra vehicles are switched off while their bookings still go ahead. Trial, grace and lock all change at 00:00 India time, and a lock cancels and refunds future bookings.
+- **Load-tested at production size.** `npm run load:seed` fills a separate `ryder_load` database with 300 shops, 6,000 vehicles, 50,000 customers and about 1 million bookings over two years; `npm run load:check` times every busy page and job against targets. It found and fixed: a sweeper that read every booking each minute (8.6 s → 0.2 s, with partial indexes that hold only open bookings), a booking search that read the whole table (4 s → 0.08 s), a shops list with hundreds of small queries, and a PDF layout that never finished for a busy month (now pages are planned in code, so time grows evenly).
 - **Time is injected.** Tests move a fake clock to prove a hold still blocks at 4:59 and frees the slot at 5:01, and that the booking window, opening hours the 10-minute answer window, reminders and late charges behave exactly as specified.
 
 ## Tech stack
@@ -42,7 +43,9 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 248 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 256 tests: unit + integration against a real PostgreSQL database
+npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
+npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages
 ```
 

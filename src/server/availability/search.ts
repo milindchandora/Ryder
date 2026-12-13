@@ -4,7 +4,7 @@
  * Results are never cached — availability must always be fresh (D-29).
  */
 import { lockAt } from "@/server/domain/subscription/stages";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import {
   branches,
@@ -48,9 +48,27 @@ export type SearchResult = {
   photoKey: string | null;
 };
 
+/** `column = ANY($1)` with the ids as one array parameter: thousands of separate parameters were slow to build. */
+function anyOf(column: AnyColumn, ids: string[]) {
+  return sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
+}
+
 export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery): Promise<SearchResult[]> {
   const candidates = await db
-    .select({ vehicle: vehicles, business: businesses, settings: businessSettings, area: branches.area, typeName: vehicleTypes.name })
+    // Only the shop columns used below: reading whole rows for thousands of vehicles was most of the time (scale).
+    .select({
+      vehicle: vehicles,
+      business: { id: businesses.id, name: businesses.name, status: businesses.status, trialEndsAt: businesses.trialEndsAt, paidUntil: businesses.paidUntil },
+      settings: {
+        bufferMin: businessSettings.bufferMin,
+        bookingWindowDays: businessSettings.bookingWindowDays,
+        closedUntil: businessSettings.closedUntil,
+        lateChargeEnabled: businessSettings.lateChargeEnabled,
+        lateChargePercent: businessSettings.lateChargePercent,
+      },
+      area: branches.area,
+      typeName: vehicleTypes.name,
+    })
     .from(vehicles)
     .innerJoin(businesses, eq(businesses.id, vehicles.businessId))
     .innerJoin(businessSettings, eq(businessSettings.businessId, businesses.id))
@@ -99,7 +117,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       .from(vehicleOccupancy)
       .where(
         and(
-          inArray(vehicleOccupancy.vehicleId, group.map((c) => c.vehicle.id)),
+          anyOf(vehicleOccupancy.vehicleId, group.map((c) => c.vehicle.id)),
           liveOccupancy(now),
           sql`${vehicleOccupancy.occupiedRange} && ${rangeSql(q.start, occupiedUntil(q.end, bufferMin))}`,
         ),
@@ -112,7 +130,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
     ? await db
         .select({ vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
         .from(vehiclePhotos)
-        .where(inArray(vehiclePhotos.vehicleId, free.map((c) => c.vehicle.id)))
+        .where(anyOf(vehiclePhotos.vehicleId, free.map((c) => c.vehicle.id)))
         .orderBy(asc(vehiclePhotos.position))
     : [];
   const firstPhoto = new Map<string, string>();

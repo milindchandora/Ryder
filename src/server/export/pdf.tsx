@@ -5,13 +5,14 @@
  * Times in IST, 24-hour; amounts in ₹ (Noto Sans, because the PDF's built-in fonts have no ₹ sign).
  */
 import path from "node:path";
-import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer, type Styles } from "@react-pdf/renderer";
+import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatPaise } from "@/lib/money";
 import { formatPhone, type E164Phone } from "@/lib/phone";
 import { formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc, istWeekday } from "@/lib/time";
 import type { BookingStatus } from "@/server/domain/booking/lifecycle";
 import { bookingMoney, counts, type Money, type ReportBooking, type ReportVehicle } from "@/server/domain/export/report";
 import type { ShopReport } from "./bookings";
+import { paginate, type Block } from "./paginate";
 
 const FONTS = path.join(process.cwd(), "src", "server", "export", "fonts");
 Font.register({
@@ -24,25 +25,34 @@ Font.register({
 Font.registerHyphenationCallback((word) => [word]);
 
 const TEAL = "#0f766e";
+/** One table row. Every block on a page is a whole number of these, so pages can be planned (see paginate.ts). */
+const U = 15;
+/** Units that fit under the page head: (595 − 60 padding − 48 head) / 15 = 32, minus one for safety. */
+const PAGE_UNITS = 31;
+
 const s = StyleSheet.create({
   // No "fi"/"fl" ligatures: they'd make the text layer read "Confrmed", so searching the PDF would miss words.
   page: { fontFamily: "Noto Sans", fontFeatureSettings: { liga: false, clig: false }, fontSize: 8, color: "#0f172a", paddingTop: 26, paddingBottom: 34, paddingHorizontal: 30 },
-  head: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderBottomWidth: 2, borderBottomColor: TEAL, paddingBottom: 6, marginBottom: 10 },
+  head: { height: 38, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderBottomWidth: 2, borderBottomColor: TEAL, paddingBottom: 6, marginBottom: 10 },
   brand: { color: TEAL, fontWeight: 700, fontSize: 11 },
   title: { fontSize: 15, fontWeight: 700 },
   muted: { color: "#64748b" },
-  cards: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  cards: { height: 4 * U - 8, marginBottom: 8, flexDirection: "row", gap: 8 },
   card: { flex: 1, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 6, padding: 7 },
   cardValue: { fontSize: 14, fontWeight: 700, marginTop: 2 },
-  h2: { fontSize: 10, fontWeight: 700, marginTop: 6, marginBottom: 4 },
-  tr: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#e2e8f0" },
+  h2: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 4 },
+  h2Text: { fontSize: 10, fontWeight: 700 },
+  tr: { height: U, flexDirection: "row", alignItems: "center", borderBottomWidth: 0.5, borderBottomColor: "#e2e8f0" },
   th: { backgroundColor: "#f1f5f9", color: "#475569", fontWeight: 700 },
   sub: { backgroundColor: "#f8fafc", fontWeight: 700 },
-  cell: { paddingVertical: 3, paddingHorizontal: 4 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  cell: { paddingHorizontal: 4, maxLines: 1, textOverflow: "ellipsis" },
+  chips: { height: 3 * U, flexDirection: "row", flexWrap: "wrap", alignContent: "flex-start", gap: 5 },
   chip: { borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 6 },
-  part: { fontSize: 13, fontWeight: 700, color: TEAL, marginBottom: 2 },
-  vehicle: { flexDirection: "row", justifyContent: "space-between", backgroundColor: "#f0fdfa", borderLeftWidth: 3, borderLeftColor: TEAL, paddingVertical: 4, paddingHorizontal: 6, marginTop: 10 },
+  note: { height: 2 * U, color: "#64748b", paddingTop: 4 },
+  part: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 2 },
+  partText: { fontSize: 13, fontWeight: 700, color: TEAL },
+  heading: { height: 2 * U, justifyContent: "flex-end", paddingBottom: 2 },
+  headingBox: { height: 22, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#f0fdfa", borderLeftWidth: 3, borderLeftColor: TEAL, paddingHorizontal: 6 },
   foot: { position: "absolute", left: 30, right: 30, bottom: 14, flexDirection: "row", justifyContent: "space-between", color: "#94a3b8", fontSize: 7 },
 });
 
@@ -58,23 +68,89 @@ export const STATUS_TEXT: Record<BookingStatus, string> = {
 };
 
 type Col = { title: string; width: number; right?: boolean };
-function Table({ cols, rows, total }: { cols: Col[]; rows: string[][]; total?: string[] }) {
-  const line = (cells: string[], style?: Styles[string], key?: string | number) => (
-    <View style={[s.tr, style ?? {}]} key={key} wrap={false}>
-      {cells.map((c, i) => (
-        <Text key={i} style={[s.cell, { width: `${cols[i].width}%`, textAlign: cols[i].right ? "right" : "left" }]}>
-          {c}
-        </Text>
-      ))}
-    </View>
-  );
-  return (
-    <View>
-      {line(cols.map((c) => c.title), s.th)}
-      {rows.map((r, i) => line(r, undefined, i))}
-      {total && line(total, s.sub)}
-    </View>
-  );
+
+/** Everything that can go on a page; each has a fixed height (see `UNITS`). */
+type Item =
+  | { k: "cards"; cards: [string, string][] }
+  | { k: "h2"; text: string }
+  | { k: "part"; text: string }
+  | { k: "heading"; title: string; detail: string }
+  | { k: "row"; cols: Col[]; cells: string[]; look?: "th" | "sub" }
+  | { k: "chips"; chips: string[] }
+  | { k: "note"; text: string };
+
+const UNITS: Record<Item["k"], number> = { cards: 4, h2: 2, part: 2, heading: 2, row: 1, chips: 3, note: 2 };
+const block = (item: Item, extra: Omit<Block<Item>, "units" | "item"> = {}): Block<Item> => ({ units: UNITS[item.k], item, ...extra });
+
+/** A table as blocks: header, rows, total. A page break inside it repeats `heading` (continued) and the header. */
+function tableBlocks(cols: Col[], rows: string[][], total: string[] | undefined, heading?: { title: string; detail: string }): Block<Item>[] {
+  const th = block({ k: "row", cols, cells: cols.map((c) => c.title), look: "th" });
+  const repeat = [...(heading ? [block({ k: "heading", title: `${heading.title} (continued)`, detail: heading.detail })] : []), th];
+  return [
+    ...(heading ? [block({ k: "heading", ...heading }, { keepWithNext: 2 })] : []),
+    { ...th, keepWithNext: 1 },
+    ...rows.map((cells) => block({ k: "row", cols, cells }, { repeat })),
+    ...(total ? [block({ k: "row", cols, cells: total, look: "sub" }, { repeat })] : []),
+  ];
+}
+
+function ItemView({ item }: { item: Item }) {
+  switch (item.k) {
+    case "cards":
+      return (
+        <View style={s.cards}>
+          {item.cards.map(([k, v]) => (
+            <View key={k} style={s.card}>
+              <Text style={s.muted}>{k}</Text>
+              <Text style={s.cardValue}>{v}</Text>
+            </View>
+          ))}
+        </View>
+      );
+    case "h2":
+      return (
+        <View style={s.h2}>
+          <Text style={s.h2Text}>{item.text}</Text>
+        </View>
+      );
+    case "part":
+      return (
+        <View style={s.part}>
+          <Text style={s.partText}>{item.text}</Text>
+        </View>
+      );
+    case "heading":
+      return (
+        <View style={s.heading}>
+          <View style={s.headingBox}>
+            <Text style={{ fontWeight: 700, fontSize: 9 }}>{item.title}</Text>
+            <Text style={s.muted}>{item.detail}</Text>
+          </View>
+        </View>
+      );
+    case "row":
+      return (
+        <View style={[s.tr, item.look ? s[item.look] : {}]}>
+          {item.cells.map((c, i) => (
+            <Text key={i} style={[s.cell, { width: `${item.cols[i].width}%`, textAlign: item.cols[i].right ? "right" : "left" }]}>
+              {c}
+            </Text>
+          ))}
+        </View>
+      );
+    case "chips":
+      return (
+        <View style={s.chips}>
+          {item.chips.map((c) => (
+            <Text key={c} style={s.chip}>
+              {c}
+            </Text>
+          ))}
+        </View>
+      );
+    case "note":
+      return <Text style={s.note}>{item.text}</Text>;
+  }
 }
 
 const rupees = (paise: number) => formatPaise(paise);
@@ -142,134 +218,123 @@ function dayRow(b: ReportBooking, vehicle: ReportVehicle | undefined): string[] 
   ];
 }
 
+const VEHICLE_COLS: Col[] = [
+  { title: "Vehicle", width: 22 },
+  { title: "Number", width: 12 },
+  { title: "Bookings", width: 11, right: true },
+  { title: "Hours rented", width: 10, right: true },
+  { title: "Rent", width: 9, right: true },
+  { title: "Fees", width: 9, right: true },
+  { title: "Balance", width: 9, right: true },
+  { title: "Late", width: 9, right: true },
+  { title: "Busy", width: 9, right: true },
+];
+
+/** The PDF's pages, planned before anything is drawn. Exported so tests can check the plan. */
+export function planBookingPdf(data: ShopReport): Item[][] {
+  const { report } = data;
+  const busy = (p: number | null) => (p === null ? "—" : `${p}%`);
+  const vehicleById = new Map(report.sections.map((x) => [x.vehicle.id, x.vehicle]));
+  const blocks: Block<Item>[] = [
+    block({
+      k: "cards",
+      cards: [
+        ["Bookings served", String(report.counted)],
+        ["Total rent", rupees(report.money.rentPaise)],
+        ["Fees paid online", rupees(report.money.feePaise)],
+        ["Balance at shop", rupees(report.money.balancePaise)],
+        ["Late charges", rupees(report.money.latePaise)],
+      ],
+    }),
+    block({ k: "h2", text: "By vehicle" }, { keepWithNext: 2 }),
+    ...tableBlocks(
+      VEHICLE_COLS,
+      report.sections.map((x) => [
+        x.vehicle.label,
+        x.vehicle.registrationNumber,
+        x.bookings.length > x.counted ? `${x.counted} (+${x.bookings.length - x.counted} not served)` : String(x.counted),
+        `${x.hours} h`,
+        ...moneyCells(x.money),
+        busy(x.busyPercent),
+      ]),
+      ["All vehicles", "", String(report.counted), `${report.hours} h`, ...moneyCells(report.money), busy(report.busyPercent)],
+    ),
+    block({ k: "h2", text: "Bookings by status" }, { keepWithNext: 3 }),
+    report.statusCounts.length === 0
+      ? block({ k: "note", text: "No bookings in this range." })
+      : block({ k: "chips", chips: report.statusCounts.map((c) => `${STATUS_TEXT[c.status]}: ${c.count}`) }),
+    block({
+      k: "note",
+      text:
+        "Money counts bookings the shop served (confirmed, picked up, completed). Balance is after any wait discount. Busy = hours rented ÷ hours the shop was open in this range.",
+    }),
+  ];
+
+  report.days.forEach((d, i) => {
+    if (i === 0) blocks.push(block({ k: "part", text: "Day by day" }, { newPage: true, keepWithNext: 4 }));
+    const noon = istDateHourToUtc(d.date, 12);
+    const open = data.hoursByWeekday[istWeekday(noon)];
+    blocks.push(
+      ...tableBlocks(
+        DAY_COLS,
+        d.bookings.map((b) => dayRow(b, vehicleById.get(b.vehicleId))),
+        ["Day total", "", "", "", "", `${d.hours} h`, `${d.counted} served`, ...moneyCells(d.money)],
+        { title: `${WEEKDAYS[istWeekday(noon)]}, ${formatIstDate(noon)}`, detail: `${open ? `Open ${open}` : "Closed"} · ${plural(d.bookings.length, "booking")}` },
+      ),
+    );
+  });
+
+  report.sections
+    .filter((x) => x.bookings.length > 0)
+    .forEach((x, i) => {
+      if (i === 0) blocks.push(block({ k: "part", text: "Vehicle by vehicle" }, { newPage: true, keepWithNext: 4 }));
+      blocks.push(
+        ...tableBlocks(BOOKING_COLS, x.bookings.map(bookingRow), [plural(x.bookings.length, "booking"), "", "", "", "", `${x.counted} served`, ...moneyCells(x.money)], {
+          title: `${x.vehicle.label} · ${x.vehicle.registrationNumber}`,
+          detail: x.vehicle.terms,
+        }),
+      );
+    });
+
+  return paginate(blocks, PAGE_UNITS);
+}
+
 export function BookingPdf({ data, generatedAt }: { data: ShopReport; generatedAt: Date }) {
-  const { report, range } = data;
+  const { range } = data;
   const rangeText =
     range.from === range.to
       ? formatIstDate(istDateHourToUtc(range.from, 12))
       : `${formatIstDate(istDateHourToUtc(range.from, 12))} – ${formatIstDate(istDateHourToUtc(range.to, 12))}`;
-  const busy = (p: number | null) => (p === null ? "—" : `${p}%`);
-  const vehicleById = new Map(report.sections.map((x) => [x.vehicle.id, x.vehicle]));
+  const pages = planBookingPdf(data);
 
+  // Pages are planned to fit, so the library never splits one (wrap={false}): that keeps big ranges fast.
   return (
     <Document title={`${data.shopName} bookings ${rangeText}`} author="RYDER">
-      <Page size="A4" orientation="landscape" style={s.page}>
-        <View style={s.head} fixed>
-          <View>
-            <Text style={s.brand}>RYDER</Text>
-            <Text style={s.title}>{data.shopName} · Bookings</Text>
+      {pages.map((items, p) => (
+        <Page key={p} size="A4" orientation="landscape" style={s.page} wrap={false}>
+          <View style={s.head}>
+            <View>
+              <Text style={s.brand}>RYDER</Text>
+              <Text style={s.title}>{data.shopName} · Bookings</Text>
+            </View>
+            <Text style={[s.muted, { textAlign: "right" }]}>
+              {rangeText}
+              {"\n"}Generated {formatIstDateTime(generatedAt)} IST
+            </Text>
           </View>
-          <Text style={[s.muted, { textAlign: "right" }]}>
-            {rangeText}
-            {"\n"}Generated {formatIstDateTime(generatedAt)} IST
-          </Text>
-        </View>
-
-        <View style={s.cards}>
-          {[
-            ["Bookings served", String(report.counted)],
-            ["Total rent", rupees(report.money.rentPaise)],
-            ["Fees paid online", rupees(report.money.feePaise)],
-            ["Balance at shop", rupees(report.money.balancePaise)],
-            ["Late charges", rupees(report.money.latePaise)],
-          ].map(([k, v]) => (
-            <View key={k} style={s.card}>
-              <Text style={s.muted}>{k}</Text>
-              <Text style={s.cardValue}>{v}</Text>
-            </View>
+          {items.map((item, i) => (
+            <ItemView key={i} item={item} />
           ))}
-        </View>
-
-        <Text style={s.h2}>By vehicle</Text>
-        <Table
-          cols={[
-            { title: "Vehicle", width: 22 },
-            { title: "Number", width: 12 },
-            { title: "Bookings", width: 11, right: true },
-            { title: "Hours rented", width: 10, right: true },
-            { title: "Rent", width: 9, right: true },
-            { title: "Fees", width: 9, right: true },
-            { title: "Balance", width: 9, right: true },
-            { title: "Late", width: 9, right: true },
-            { title: "Busy", width: 9, right: true },
-          ]}
-          rows={report.sections.map((x) => [
-            x.vehicle.label,
-            x.vehicle.registrationNumber,
-            x.bookings.length > x.counted ? `${x.counted} (+${x.bookings.length - x.counted} not served)` : String(x.counted),
-            `${x.hours} h`,
-            ...moneyCells(x.money),
-            busy(x.busyPercent),
-          ])}
-          total={["All vehicles", "", String(report.counted), `${report.hours} h`, ...moneyCells(report.money), busy(report.busyPercent)]}
-        />
-
-        <Text style={s.h2}>Bookings by status</Text>
-        {report.statusCounts.length === 0 ? (
-          <Text style={s.muted}>No bookings in this range.</Text>
-        ) : (
-          <View style={s.chips}>
-            {report.statusCounts.map((c) => (
-              <Text key={c.status} style={s.chip}>
-                {STATUS_TEXT[c.status]}: {c.count}
-              </Text>
-            ))}
+          <View style={s.foot}>
+            <Text>
+              RYDER · {data.shopName} · {rangeText}
+            </Text>
+            <Text>
+              Page {p + 1} of {pages.length}
+            </Text>
           </View>
-        )}
-        <Text style={[s.muted, { marginTop: 8 }]}>
-          Money counts bookings the shop served (confirmed, picked up, completed). Balance is after any wait discount. Busy = hours
-          rented ÷ hours the shop was open in this range.
-        </Text>
-
-        {report.days.map((d, i) => {
-          const noon = istDateHourToUtc(d.date, 12);
-          const open = data.hoursByWeekday[istWeekday(noon)];
-          return (
-            <View key={d.date} break={i === 0}>
-              {i === 0 && <Text style={s.part}>Day by day</Text>}
-              <View style={s.vehicle} wrap={false} minPresenceAhead={40}>
-                <Text style={{ fontWeight: 700, fontSize: 9 }}>
-                  {WEEKDAYS[istWeekday(noon)]}, {formatIstDate(noon)}
-                </Text>
-                <Text style={s.muted}>
-                  {open ? `Open ${open}` : "Closed"} · {plural(d.bookings.length, "booking")}
-                </Text>
-              </View>
-              <Table
-                cols={DAY_COLS}
-                rows={d.bookings.map((b) => dayRow(b, vehicleById.get(b.vehicleId)))}
-                total={["Day total", "", "", "", "", `${d.hours} h`, `${d.counted} served`, ...moneyCells(d.money)]}
-              />
-            </View>
-          );
-        })}
-
-        {report.sections
-          .filter((x) => x.bookings.length > 0)
-          .map((x, i) => (
-            <View key={x.vehicle.id} break={i === 0}>
-              {i === 0 && <Text style={s.part}>Vehicle by vehicle</Text>}
-              <View style={s.vehicle} wrap={false}>
-                <Text style={{ fontWeight: 700, fontSize: 9 }}>
-                  {x.vehicle.label} · {x.vehicle.registrationNumber}
-                </Text>
-                <Text style={s.muted}>{x.vehicle.terms}</Text>
-              </View>
-              <Table
-                cols={BOOKING_COLS}
-                rows={x.bookings.map(bookingRow)}
-                total={[plural(x.bookings.length, "booking"), "", "", "", "", `${x.counted} served`, ...moneyCells(x.money)]}
-              />
-            </View>
-          ))}
-
-        <View style={s.foot} fixed>
-          <Text>
-            RYDER · {data.shopName} · {rangeText}
-          </Text>
-          <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
-        </View>
-      </Page>
+        </Page>
+      ))}
     </Document>
   );
 }

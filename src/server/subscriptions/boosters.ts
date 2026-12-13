@@ -10,7 +10,7 @@ import { formatIstDate } from "@/lib/time";
 import { businesses, subscriptionPayments, vehicles } from "@/server/db/schema";
 import { SMS } from "@/server/integrations/sms/templates";
 import { queueSms, type BookingDeps } from "@/server/bookings/core";
-import { countActiveVehicles, shopVehicleLimit } from "./limits";
+import { countActiveVehicles, shopVehicleLimit, shopVehicleLimits } from "./limits";
 import { claimReminder, ownerPhone, subscriptionLink } from "./advance";
 
 export const BOOSTER_WARNING_DAYS = 2;
@@ -65,10 +65,12 @@ export async function enforceVehicleLimits(deps: BookingDeps): Promise<number> {
     .where(inArray(businesses.status, ["TRIAL", "ACTIVE", "GRACE"]))
     .groupBy(businesses.id, businesses.name);
 
+  // Scale: every shop's limit in three queries, then only shops over it are locked and checked again.
+  const limits = await shopVehicleLimits(deps.db, shops.map((x) => x.id), deps.clock());
   let off = 0;
   for (const shop of shops) {
     const now = deps.clock();
-    const limit = await shopVehicleLimit(deps.db, shop.id, now);
+    const limit = limits.get(shop.id) ?? null;
     if (limit === null || shop.active <= limit) continue;
     off += await deps.db.transaction(async (tx) => {
       // Same lock as adding a vehicle (checkVehicleRoom), then count again.

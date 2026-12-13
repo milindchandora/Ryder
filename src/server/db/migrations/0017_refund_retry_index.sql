@@ -1,0 +1,1 @@
+CREATE INDEX "bookings_platform_cancelled_idx" ON "bookings" USING btree ("id") WHERE "bookings"."status" = 'CANCELLED_BY_PLATFORM';

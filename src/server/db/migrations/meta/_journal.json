@@ -113,6 +113,20 @@
       "when": 1797090656915,
       "tag": "0015_payout_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797187111045,
+      "tag": "0016_scale_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797187446319,
+      "tag": "0017_refund_retry_index",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@
  * each status change only applies if the shop is still in the status it was read in, each reminder is
  * recorded under a primary key before it is queued, and each booking moves through `transition`.
  */
-import { and, eq, gt, inArray, or } from "drizzle-orm";
+import { and, eq, gt, inArray, type SQL } from "drizzle-orm";
 import { bookings, businessMembers, businesses, payments, subscriptionReminders, users, vehicles } from "@/server/db/schema";
 import { formatIstDate } from "@/lib/time";
 import { SMS } from "@/server/integrations/sms/templates";
@@ -94,18 +94,20 @@ export async function ownerPhone(db: DbOrTx, businessId: string): Promise<string
  * on the next run; admin suspensions call it straight away.
  */
 export async function cancelPlatformBookings(deps: BookingDeps): Promise<number> {
-  const due = await deps.db
-    .select({ id: bookings.id, status: bookings.status, shopStatus: businesses.status, vehicleStatus: vehicles.status })
-    .from(bookings)
-    .innerJoin(businesses, eq(businesses.id, bookings.businessId))
-    .innerJoin(vehicles, eq(vehicles.id, bookings.vehicleId))
-    .where(
-      and(
-        or(inArray(businesses.status, ["LOCKED", "SUSPENDED"]), eq(vehicles.status, "SUSPENDED")),
-        inArray(bookings.status, ["PENDING_ACCEPTANCE", "CONFIRMED"]),
-        gt(bookings.endAt, deps.clock()),
-      ),
-    );
+  // Two lookups instead of one OR across the joins, so each starts from the few closed shops or suspended
+  // vehicles and uses an index (scale, 2026-12-14). A booking found by both is handled once.
+  const open = (closed: SQL) =>
+    deps.db
+      .select({ id: bookings.id, status: bookings.status, shopStatus: businesses.status, vehicleStatus: vehicles.status })
+      .from(bookings)
+      .innerJoin(businesses, eq(businesses.id, bookings.businessId))
+      .innerJoin(vehicles, eq(vehicles.id, bookings.vehicleId))
+      .where(and(closed, inArray(bookings.status, ["PENDING_ACCEPTANCE", "CONFIRMED"]), gt(bookings.endAt, deps.clock())));
+  const [byShop, byVehicle] = await Promise.all([
+    open(inArray(bookings.businessId, deps.db.select({ id: businesses.id }).from(businesses).where(inArray(businesses.status, ["LOCKED", "SUSPENDED"])))),
+    open(inArray(bookings.vehicleId, deps.db.select({ id: vehicles.id }).from(vehicles).where(eq(vehicles.status, "SUSPENDED")))),
+  ]);
+  const due = [...new Map([...byShop, ...byVehicle].map((r) => [r.id, r])).values()];
 
   let n = 0;
   for (const { id, status, shopStatus, vehicleStatus } of due) {

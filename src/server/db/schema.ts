@@ -379,6 +379,15 @@ export const bookings = pgTable(
     index("bookings_vehicle_idx").on(t.vehicleId, t.startAt),
     index("bookings_business_idx").on(t.businessId, t.startAt),
     index("bookings_customer_idx").on(t.customerId, t.createdAt),
+    // Scale (load test 2026-12-14): the sweeper and shop pages look up open bookings by status every minute;
+    // this index holds only those, so it stays small however many finished bookings pile up.
+    index("bookings_open_idx")
+      .on(t.status, t.businessId, t.startAt)
+      .where(sql`${t.status} IN ('HOLD', 'PENDING_ACCEPTANCE', 'CONFIRMED', 'ACTIVE')`),
+    // Admin lists and platform totals order and filter every booking by pickup time.
+    index("bookings_start_idx").on(t.startAt),
+    // The sweeper retries refunds of bookings RYDER cancelled every minute; those are few, so index only them.
+    index("bookings_platform_cancelled_idx").on(t.id).where(sql`${t.status} = 'CANCELLED_BY_PLATFORM'`),
     check("bookings_range", sql`${t.startAt} < ${t.endAt}`),
     check("bookings_money", sql`${t.rentPaise} >= ${t.reservationFeePaise} AND ${t.balancePaise} = ${t.rentPaise} - ${t.reservationFeePaise}`),
     check("bookings_wait_discount", sql`${t.waitDiscountPaise} >= 0 AND ${t.waitDiscountPaise} <= ${t.balancePaise}`),

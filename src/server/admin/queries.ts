@@ -2,7 +2,7 @@
  * What the admin panel reads (§14 Admin: overview, shops, vehicles, customers, bookings, plans).
  * Read-only. Every caller must check the admin first (requireAdmin): these return every shop's data.
  */
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lt, ne, or, sql, sum, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, ne, or, sql, sum, type SQL } from "drizzle-orm";
 import {
   bookings,
   branches,
@@ -16,7 +16,7 @@ import {
   type BusinessStatus,
 } from "@/server/db/schema";
 import type { BookingStatus } from "@/server/domain/booking/lifecycle";
-import { countActiveVehicles, shopVehicleLimit } from "@/server/subscriptions/limits";
+import { countActiveVehicles, countActiveVehiclesByShop, shopVehicleLimit, shopVehicleLimits } from "@/server/subscriptions/limits";
 import type { DbOrTx } from "@/server/bookings/core";
 
 /** Bookings the shop served (same rule as the PDF and Stats, report.ts `counts`). */
@@ -32,6 +32,14 @@ function like(q: string) {
 
 /** Digits of a phone search, so "98765 43210" finds +919876543210. */
 const digits = (q: string) => q.replace(/\D/g, "");
+
+/** "#B6B269A3" → the range of booking ids starting with those hex digits, so the primary key finds them. */
+export function uuidPrefixRange(q: string): { lo: string; hi: string } | null {
+  const hex = q.toLowerCase().replace(/-/g, "");
+  if (hex.length < 4 || hex.length > 32 || !/^[0-9a-f]+$/.test(hex)) return null;
+  const uuid = (h: string) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return { lo: uuid(hex.padEnd(32, "0")), hi: uuid(hex.padEnd(32, "f")) };
+}
 
 export async function platformOverview(db: DbOrTx, now: Date, monthStart: Date) {
   const [byState, [active], [customers], [month], [subs]] = await Promise.all([
@@ -121,17 +129,17 @@ export async function listShops(db: DbOrTx, opts: { now: Date; status?: Business
     : [];
   const recentOf = new Map(recent.map((r) => [r.businessId, r]));
   const owners = await ownersOf(db, ids);
+  const active = await countActiveVehiclesByShop(db, ids);
+  const limits = await shopVehicleLimits(db, ids, opts.now);
 
-  return Promise.all(
-    shops.map(async (s) => ({
-      ...s,
-      owner: owners.get(s.id) ?? null,
-      activeVehicles: await countActiveVehicles(db, s.id),
-      vehicleLimit: await shopVehicleLimit(db, s.id, opts.now),
-      bookings30: recentOf.get(s.id)?.n ?? 0,
-      rent30Paise: recentOf.get(s.id)?.rent ?? 0,
-    })),
-  );
+  return shops.map((s) => ({
+    ...s,
+    owner: owners.get(s.id) ?? null,
+    activeVehicles: active.get(s.id) ?? 0,
+    vehicleLimit: limits.get(s.id) ?? null,
+    bookings30: recentOf.get(s.id)?.n ?? 0,
+    rent30Paise: recentOf.get(s.id)?.rent ?? 0,
+  }));
 }
 
 export async function shopStatusCounts(db: DbOrTx) {
@@ -278,16 +286,28 @@ export async function listBookings(db: DbOrTx, opts: { q?: string; status?: Book
   if (opts.status) where.push(eq(bookings.status, opts.status));
   if (opts.businessId) where.push(eq(bookings.businessId, opts.businessId));
   if (opts.q) {
+    // Scale: find the matching customers, vehicles, shops and booking numbers first, then each one's newest
+    // bookings through its own index. (One OR across the joined tables read every booking: 4 s at 1M.)
     const q = opts.q.trim().replace(/^#/, "");
     const p = digits(q);
-    const any = [
-      ilike(sql`${bookings.id}::text`, `${q.toLowerCase().replace(/[\\%_]/g, "")}%`),
-      ilike(vehicles.registrationNumber, like(q.replace(/[\s-]/g, ""))),
-      ilike(users.name, like(q)),
-      ilike(businesses.name, like(q)),
-    ];
-    if (p.length >= 4) any.push(ilike(users.phone, like(p)));
-    where.push(or(...any)!);
+    const newest = (match: SQL) =>
+      db.select({ id: bookings.id }).from(bookings).where(and(...where, match)).orderBy(desc(bookings.startAt)).limit(ADMIN_LIST_LIMIT);
+    const people = db
+      .select({ id: users.id })
+      .from(users)
+      .where(or(ilike(users.name, like(q)), p.length >= 4 ? ilike(users.phone, like(p)) : undefined));
+    const fleet = db.select({ id: vehicles.id }).from(vehicles).where(ilike(vehicles.registrationNumber, like(q.replace(/[\s-]/g, ""))));
+    const shops = db.select({ id: businesses.id }).from(businesses).where(ilike(businesses.name, like(q)));
+    const range = uuidPrefixRange(q);
+    const found = await Promise.all([
+      newest(inArray(bookings.customerId, people)),
+      newest(inArray(bookings.vehicleId, fleet)),
+      newest(inArray(bookings.businessId, shops)),
+      range ? newest(and(gte(bookings.id, range.lo), lte(bookings.id, range.hi))!) : [],
+    ]);
+    const ids = [...new Set(found.flat().map((r) => r.id))];
+    if (ids.length === 0) return [];
+    where.push(inArray(bookings.id, ids));
   }
   return db
     .select({

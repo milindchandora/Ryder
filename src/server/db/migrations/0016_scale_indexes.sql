@@ -1,0 +1,2 @@
+CREATE INDEX "bookings_open_idx" ON "bookings" USING btree ("status","business_id","start_at") WHERE "bookings"."status" IN ('HOLD', 'PENDING_ACCEPTANCE', 'CONFIRMED', 'ACTIVE');--> statement-breakpoint
+CREATE INDEX "bookings_start_idx" ON "bookings" USING btree ("start_at");
