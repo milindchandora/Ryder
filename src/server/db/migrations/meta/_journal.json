@@ -127,6 +127,20 @@
       "when": 1797187446319,
       "tag": "0017_refund_retry_index",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797191440129,
+      "tag": "0018_booking_minutes",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797191457522,
+      "tag": "0019_drop_booking_hours",
+      "breakpoints": true
     }
   ]
 }

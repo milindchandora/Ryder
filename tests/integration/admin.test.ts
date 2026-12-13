@@ -71,7 +71,7 @@ beforeEach(async () => {
     status,
     startAt: new Date(start),
     endAt: new Date(new Date(start).getTime() + 4 * 3600_000),
-    hours: 4,
+    minutes: 240,
     hourlyPricePaise: 60_00,
     dayPricePaise: 500_00,
     rentPaise: 240_00,

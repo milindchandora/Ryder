@@ -18,7 +18,7 @@ import {
 } from "@/server/db/schema";
 import { HOLD_MINUTES, assertTransition } from "@/server/domain/booking/lifecycle";
 import { checkBookingRequest, occupiedUntil, REJECTION_MESSAGE, type BookingRejection } from "@/server/domain/availability/rules";
-import { rentForHours } from "@/server/domain/pricing/rent";
+import { rentForMinutes } from "@/server/domain/pricing/rent";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 import { isQuarterHour, type Clock } from "@/lib/time";
 
@@ -117,7 +117,7 @@ export async function createHold(
   });
   if (!check.ok) return { ok: false, reason: check.reason, error: REJECTION_MESSAGE[check.reason] };
 
-  const rent = rentForHours(check.hours, v);
+  const rent = rentForMinutes(check.minutes, v);
   const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * 60_000);
   try {
     const bookingId = await db.transaction(async (tx) => {
@@ -131,7 +131,7 @@ export async function createHold(
           status: "HOLD",
           startAt: input.start,
           endAt: input.end,
-          hours: check.hours,
+          minutes: check.minutes,
           holdExpiresAt,
           hourlyPricePaise: v.hourlyPricePaise,
           dayPricePaise: v.dayPricePaise,

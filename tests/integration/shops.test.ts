@@ -82,7 +82,7 @@ describe("shop sign-up and approval (Phase 2 gate)", () => {
     const [b] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));
     expect(b.status).toBe("PENDING_APPROVAL");
     const [s] = await db.select().from(businessSettings).where(eq(businessSettings.businessId, r.businessId));
-    expect(s).toMatchObject({ acceptMode: "MANUAL", defaultReservationFeePaise: 10000, lateChargeEnabled: true, lateChargePercent: 25, bufferMin: 0, acceptTimeoutMin: 10 });
+    expect(s).toMatchObject({ acceptMode: "MANUAL", defaultReservationFeePaise: 10000, lateChargeEnabled: true, lateChargePercent: 25, bufferMin: 30, acceptTimeoutMin: 10 });
 
     expect(await approveShop(db, r.businessId, NOW)).toEqual({ ok: true });
     const [after] = await db.select().from(businesses).where(eq(businesses.id, r.businessId));

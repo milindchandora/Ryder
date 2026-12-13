@@ -34,7 +34,17 @@ async function main() {
   // Bring ryder_load up to the latest migrations first (only ever this database, see load-db.ts).
   const client = new Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
+  const applied = async () =>
+    Number((await client.query("SELECT count(*) FROM drizzle.__drizzle_migrations").catch(() => ({ rows: [{ count: 0 }] }))).rows[0].count);
+  const before = await applied();
   await migrate(drizzle({ client }), { migrationsFolder: "src/server/db/migrations" });
+  // A migration that rewrites rows (e.g. 0018 on ~1M bookings) leaves dead rows and old statistics behind,
+  // which made later checks look several times slower than they are. Clean up before measuring.
+  if ((await applied()) !== before) {
+    process.stdout.write("New migrations applied: VACUUM ANALYZE… ");
+    await client.query("VACUUM ANALYZE");
+    console.log("done");
+  }
   await client.end();
 
   const { db } = await import("../../src/server/db");

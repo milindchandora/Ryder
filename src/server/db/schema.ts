@@ -180,8 +180,8 @@ export const businessSettings = pgTable(
     lateChargeEnabled: boolean("late_charge_enabled").notNull().default(true),
     /** % of the hourly price charged for each started 15 minutes late (§10.4). */
     lateChargePercent: integer("late_charge_percent").notNull().default(25),
-    /** D-14 (changed 2026-12-09): 0 = back-to-back bookings allowed. Kept as a setting. */
-    bufferMin: integer("buffer_min").notNull().default(0),
+    /** D-61: the vehicle stays busy this long after each booking (30 min; was 0 under D-14). */
+    bufferMin: integer("buffer_min").notNull().default(30),
     acceptTimeoutMin: integer("accept_timeout_min").notNull().default(10),
     /** 2 = today + tomorrow (D-12). */
     bookingWindowDays: integer("booking_window_days").notNull().default(2),
@@ -339,7 +339,8 @@ export const bookings = pgTable(
     status: bookingStatus("status").notNull(),
     startAt: tsz("start_at").notNull(),
     endAt: tsz("end_at").notNull(),
-    hours: integer("hours").notNull(),
+    /** Rental length in minutes, whole half hours (D-61). */
+    minutes: integer("minutes").notNull(),
     /** D-10: set while the booking is a HOLD. */
     holdExpiresAt: tsz("hold_expires_at"),
     // Copies taken when the booking is created (§7) — later price or setting changes never alter them.
@@ -389,6 +390,7 @@ export const bookings = pgTable(
     // The sweeper retries refunds of bookings RYDER cancelled every minute; those are few, so index only them.
     index("bookings_platform_cancelled_idx").on(t.id).where(sql`${t.status} = 'CANCELLED_BY_PLATFORM'`),
     check("bookings_range", sql`${t.startAt} < ${t.endAt}`),
+    check("bookings_minutes_half_hours", sql`${t.minutes} > 0 AND ${t.minutes} % 30 = 0`),
     check("bookings_money", sql`${t.rentPaise} >= ${t.reservationFeePaise} AND ${t.balancePaise} = ${t.rentPaise} - ${t.reservationFeePaise}`),
     check("bookings_wait_discount", sql`${t.waitDiscountPaise} >= 0 AND ${t.waitDiscountPaise} <= ${t.balancePaise}`),
     check("bookings_late_collected", sql`${t.lateChargeCollectedPaise} IS NULL OR (${t.lateChargeCollectedPaise} >= 0 AND ${t.lateChargeCollectedPaise} <= ${t.lateChargeCalculatedPaise})`),

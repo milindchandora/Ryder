@@ -8,7 +8,7 @@ const base: ReportBooking = {
   status: "COMPLETED",
   startAt: d("2026-12-10T04:30:00Z"),
   endAt: d("2026-12-10T08:30:00Z"),
-  hours: 4,
+  minutes: 240,
   acceptDeadline: null,
   customerName: "Ravi",
   customerPhone: "+919825011223",
@@ -42,10 +42,10 @@ describe("booking report (§12)", () => {
         { ...base, id: "d", vehicleId: "v2", status: "HOLD" },
       ],
     });
-    expect(r).toMatchObject({ listed: 3, counted: 2, hours: 8 });
+    expect(r).toMatchObject({ listed: 3, counted: 2, minutes: 480 });
     expect(r.money).toEqual({ rentPaise: 480_00, feePaise: 200_00, balancePaise: 250_00, latePaise: 15_00 });
-    expect(r.sections[0]).toMatchObject({ counted: 2, hours: 8, busyPercent: 31 }); // 8 of 26 h
-    expect(r.sections[1]).toMatchObject({ counted: 0, hours: 0, busyPercent: 0, money: { rentPaise: 0 } });
+    expect(r.sections[0]).toMatchObject({ counted: 2, minutes: 480, busyPercent: 31 }); // 8 of 26 h
+    expect(r.sections[1]).toMatchObject({ counted: 0, minutes: 0, busyPercent: 0, money: { rentPaise: 0 } });
     expect(r.sections[1].bookings.map((b) => b.id)).toEqual(["c"]);
     expect(r.busyPercent).toBe(15); // 8 of 2 vehicles × 26 h
     expect(r.statusCounts).toEqual([
@@ -69,10 +69,10 @@ describe("booking report (§12)", () => {
       ],
     });
     expect(r.days.map((x) => x.date)).toEqual(["2026-12-10", "2026-12-11"]);
-    expect(r.days[0]).toMatchObject({ counted: 0, hours: 0, money: { rentPaise: 0 } });
+    expect(r.days[0]).toMatchObject({ counted: 0, minutes: 0, money: { rentPaise: 0 } });
     expect(r.days[0].bookings.map((b) => b.id)).toEqual(["declined"]);
     expect(r.days[1].bookings.map((b) => b.id)).toEqual(["night", "early", "late"]);
-    expect(r.days[1]).toMatchObject({ counted: 3, hours: 12, money: { rentPaise: 720_00, feePaise: 300_00, balancePaise: 420_00, latePaise: 15_00 } });
+    expect(r.days[1]).toMatchObject({ counted: 3, minutes: 720, money: { rentPaise: 720_00, feePaise: 300_00, balancePaise: 420_00, latePaise: 15_00 } });
   });
 
   it("a range with no bookings or no opening hours still builds", () => {
@@ -99,9 +99,9 @@ describe("booking report (§12)", () => {
       vehicles: fleet,
       openHours: 40,
       bookings: [
-        { ...base, id: "a", vehicleId: "v2", hours: 10, rentPaise: 600_00 },
-        { ...base, id: "b", vehicleId: "v1", hours: 8, rentPaise: 480_00 },
-        { ...base, id: "c", vehicleId: "v1", hours: 8, rentPaise: 480_00 },
+        { ...base, id: "a", vehicleId: "v2", minutes: 600, rentPaise: 600_00 },
+        { ...base, id: "b", vehicleId: "v1", minutes: 480, rentPaise: 480_00 },
+        { ...base, id: "c", vehicleId: "v1", minutes: 480, rentPaise: 480_00 },
       ],
     });
     const ranked = rankVehicles(r.sections);

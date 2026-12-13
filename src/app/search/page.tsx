@@ -9,7 +9,7 @@ import { BUTTON, CARD } from "@/components/styles";
 import { db } from "@/server/db";
 import { summarizeHours } from "@/server/domain/shop/opening-hours";
 import { searchAvailableVehicles } from "@/server/availability/search";
-import { formatIstDateTime, systemClock } from "@/lib/time";
+import { formatDuration, formatIstDateTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { groupIdenticalVehicles } from "@/server/domain/availability/group";
 import { loadSearchContext, type SearchInput } from "@/server/listings/search-context";
@@ -130,7 +130,7 @@ async function Results({ searchParams }: Props) {
                           <div className="flex items-baseline justify-between gap-2">
                             <p>
                               <span className="text-xl font-bold">{formatPaise(c.rentPaise)}</span>
-                              <span className="text-sm text-neutral-600"> for {c.hours} h</span>
+                              <span className="text-sm text-neutral-600"> for {formatDuration(c.minutes)}</span>
                             </p>
                             <p className="text-xs text-neutral-500">{formatPaise(c.hourlyPricePaise)}/h</p>
                           </div>

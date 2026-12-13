@@ -1,10 +1,11 @@
 import { BUTTON } from "@/components/styles";
 import { inputClass } from "@/components/fields";
-import { addIstDays, formatIstDate, istDateHourToUtc } from "@/lib/time";
+import { addIstDays, BOOKING_STEP_MIN, formatIstDate, istDateHourToUtc } from "@/lib/time";
+import { formatMinutes } from "@/server/domain/shop/opening-hours";
 import { MAX_RETURN_DAYS, type SearchContext } from "@/server/listings/search-context";
 
-const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
-const HOURS = Array.from({ length: 24 }, (_, h) => h);
+/** Every half hour of the day (D-61), as `HH:MM`. */
+const TIMES = Array.from({ length: (24 * 60) / BOOKING_STEP_MIN }, (_, i) => formatMinutes(i * BOOKING_STEP_MIN));
 const dateLabel = (d: string) => formatIstDate(istDateHourToUtc(d, 12));
 
 /**
@@ -23,8 +24,8 @@ export function SearchForm({ ctx }: { ctx: SearchContext }) {
       </label>
       <label className="text-sm font-medium">
         Pickup time
-        <select name="from" defaultValue={ctx.from} className={`${inputClass} mt-1`}>
-          {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+        <select name="from" defaultValue={formatMinutes(ctx.from)} className={`${inputClass} mt-1`}>
+          {TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </label>
       <label className="text-sm font-medium">
@@ -37,8 +38,8 @@ export function SearchForm({ ctx }: { ctx: SearchContext }) {
       </label>
       <label className="text-sm font-medium">
         Return time
-        <select name="to" defaultValue={ctx.to} className={`${inputClass} mt-1`}>
-          {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+        <select name="to" defaultValue={formatMinutes(ctx.to)} className={`${inputClass} mt-1`}>
+          {TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </label>
       <label className="col-span-2 text-sm font-medium lg:col-span-1">

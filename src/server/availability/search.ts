@@ -17,7 +17,7 @@ import {
   vehicles,
 } from "@/server/db/schema";
 import { checkBookingRequest, occupiedUntil } from "@/server/domain/availability/rules";
-import { rentForHours } from "@/server/domain/pricing/rent";
+import { rentForMinutes } from "@/server/domain/pricing/rent";
 import { latePerQuarterPaise } from "@/server/domain/pricing/late";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 import { liveOccupancy, rangeSql } from "./occupancy";
@@ -33,7 +33,7 @@ export type SearchResult = {
   businessId: string;
   shopName: string;
   area: string;
-  hours: number;
+  minutes: number;
   rentPaise: number;
   reservationFeePaise: number;
   securityDepositPaise: number;
@@ -103,7 +103,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       lockAt: lockAt(c.business),
       closedUntil: c.settings.closedUntil,
     });
-    return r.ok ? [{ ...c, hours: r.hours }] : [];
+    return r.ok ? [{ ...c, minutes: r.minutes }] : [];
   });
   if (allowed.length === 0) return [];
 
@@ -145,8 +145,8 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       businessId: c.business.id,
       shopName: c.business.name,
       area: c.area,
-      hours: c.hours,
-      rentPaise: rentForHours(c.hours, c.vehicle),
+      minutes: c.minutes,
+      rentPaise: rentForMinutes(c.minutes, c.vehicle),
       reservationFeePaise: c.vehicle.reservationFeePaise,
       securityDepositPaise: c.vehicle.securityDepositPaise,
       depositKind: c.vehicle.depositKind,

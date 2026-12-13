@@ -15,14 +15,23 @@ export type VehiclePricing = VehiclePrices & {
 };
 
 /**
- * rent = full_days × price_24h + min(extra_hours × hourly, price_24h)
- * `hours` must be a whole number ≥ 1 (D-11).
+ * rent = full_days × price_24h + min(extra_time × hourly, price_24h), where extra time is counted in
+ * half hours and a half hour costs half the hourly price, rounded up to a whole paisa (D-61).
+ * `minutes` must be a whole number of half hours, at least one.
  */
+export function rentForMinutes(minutes: number, p: VehiclePrices): Paise {
+  if (!Number.isInteger(minutes) || minutes < 30 || minutes % 30 !== 0) {
+    throw new Error(`Rental length must be whole half hours, got ${minutes} min`);
+  }
+  const fullDays = Math.floor(minutes / (24 * 60));
+  const extraHalfHours = (minutes % (24 * 60)) / 30;
+  return fullDays * p.dayPricePaise + Math.min(Math.ceil((extraHalfHours * p.hourlyPricePaise) / 2), p.dayPricePaise);
+}
+
+/** Rent for whole hours (§10.2); the minimum duration is set in hours. */
 export function rentForHours(hours: number, p: VehiclePrices): Paise {
   if (!Number.isInteger(hours) || hours < 1) throw new Error(`Rental length must be whole hours ≥ 1, got ${hours}`);
-  const fullDays = Math.floor(hours / 24);
-  const extraHours = hours % 24;
-  return fullDays * p.dayPricePaise + Math.min(extraHours * p.hourlyPricePaise, p.dayPricePaise);
+  return rentForMinutes(hours * 60, p);
 }
 
 /** The smallest rent a customer can ever pay for this vehicle: the rent for its minimum duration. */

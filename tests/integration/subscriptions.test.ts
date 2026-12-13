@@ -689,7 +689,7 @@ describe("booking PDF (§12, D-22, D-23)", () => {
 
     const data = await loadShopReport(db, businessId, { from: "2026-12-10", to: "2026-12-11" });
     const r = data.report;
-    expect(r).toMatchObject({ listed: 2, counted: 1, hours: 3, money: { rentPaise: 180_00, feePaise: 100_00, balancePaise: 80_00, latePaise: 0 } });
+    expect(r).toMatchObject({ listed: 2, counted: 1, minutes: 180, money: { rentPaise: 180_00, feePaise: 100_00, balancePaise: 80_00, latePaise: 0 } });
     expect(r.sections.map((x) => [x.vehicle.registrationNumber, x.bookings.length, x.counted])).toEqual([
       ["GJ06SS0001", 1, 1],
       ["GJ06SS0002", 1, 0],

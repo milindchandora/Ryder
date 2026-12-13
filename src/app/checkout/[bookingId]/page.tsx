@@ -7,7 +7,7 @@ import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
 import { getPaymentGateway } from "@/server/integrations/razorpay";
-import { formatIstDateTime, systemClock } from "@/lib/time";
+import { formatDuration, formatIstDateTime, systemClock } from "@/lib/time";
 import { eq } from "drizzle-orm";
 import { businessSettings } from "@/server/db/schema";
 import { CARD } from "@/components/styles";
@@ -52,7 +52,7 @@ async function Checkout({ params, searchParams }: Props) {
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
         <p className="mt-1 font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
         <p className="mt-1 text-sm text-neutral-600">{ctx.shop.name}, {ctx.branch.area}</p>
-        <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
+        <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({formatDuration(b.minutes)})</p>
       </div>
       <div className={`${CARD} p-5`}>
         <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} deposit={b} />

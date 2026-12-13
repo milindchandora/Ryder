@@ -157,14 +157,15 @@ const STEPS: [string, string][] = [
   [
     "bookings (generate)",
     `
-    -- Two slots per vehicle per day that can never overlap: 08–11 start for 3–4 h (back by 15:00),
-    -- 15–17 start for 3–4 h (back by 21:00, the closing time). Opening hours are 08:00–21:00.
+    -- Two slots per vehicle per day that can never overlap, on the hour or half hour (D-61): 08:00–10:00 start
+    -- for 3–4 h (back by 14:00, busy until 14:30 with the 30-minute gap), 15:00–17:00 start for 3–4 h (back by
+    -- 21:00, the closing time). Opening hours are 08:00–21:00.
     CREATE TEMP TABLE bk AS
     SELECT gen_random_uuid() AS id, v.id AS vehicle_id, v.business_id, v.shop_status, v.accept_mode, v.staff_id,
       v.hourly, v.day, v.fee, v.dep, v.dep_kind, v.status AS vehicle_status,
       d AS day_start, slot,
-      (CASE WHEN slot = 1 THEN 8 + floor(random() * 4) ELSE 15 + floor(random() * 3) END)::int AS start_hour,
-      (3 + floor(random() * 2))::int AS hours,
+      (CASE WHEN slot = 1 THEN 480 ELSE 900 END + floor(random() * 5) * 30)::int AS start_min,
+      ((6 + floor(random() * 3)) * 30)::int AS minutes,
       (1 + floor(random() * ${CUSTOMERS}))::int AS cust_n,
       random() AS r1, random() AS r2, random() AS r3
     FROM veh v
@@ -175,9 +176,9 @@ const STEPS: [string, string][] = [
 
     ALTER TABLE bk ADD start_at timestamptz, ADD end_at timestamptz, ADD created_at timestamptz,
       ADD status text, ADD paid boolean, ADD rent int, ADD late_min int, ADD customer_id uuid;
-    UPDATE bk SET start_at = day_start + start_hour * interval '1 hour',
-                  end_at = day_start + (start_hour + hours) * interval '1 hour',
-                  rent = least(hours * hourly, day);
+    UPDATE bk SET start_at = day_start + start_min * interval '1 minute',
+                  end_at = day_start + (start_min + minutes) * interval '1 minute',
+                  rent = least(ceil(minutes / 30 * hourly / 2.0)::int, day);
     UPDATE bk SET created_at = start_at - (1 + floor(r3 * 30)) * interval '1 hour';
     -- Not created in the future: bookings for later today/tomorrow were made a little while ago.
     UPDATE bk SET created_at = least(created_at, now() - (5 + floor(r3 * 600)) * interval '1 minute');
@@ -213,18 +214,18 @@ const STEPS: [string, string][] = [
   [
     "bookings (insert)",
     `
-    INSERT INTO bookings (id, business_id, vehicle_id, customer_id, status, start_at, end_at, hours, hold_expires_at,
+    INSERT INTO bookings (id, business_id, vehicle_id, customer_id, status, start_at, end_at, minutes, hold_expires_at,
       hourly_price_paise, day_price_paise, rent_paise, reservation_fee_paise, balance_paise, security_deposit_paise,
       deposit_kind, deposit_document, accept_mode, buffer_min, late_charge_percent, accept_deadline,
       accept_reminder_sent_at, pickup_reminder_sent_at, picked_up_at, picked_up_by_user_id, documents_verified,
       returned_at, returned_by_user_id, late_charge_calculated_paise, late_charge_collected_paise, created_at, updated_at)
     SELECT id, business_id, vehicle_id, customer_id,
       (CASE status WHEN 'EXPIRED_UNPAID' THEN 'EXPIRED' ELSE status END)::booking_status,
-      start_at, end_at, hours,
+      start_at, end_at, minutes,
       CASE WHEN status IN ('HOLD', 'EXPIRED_UNPAID') THEN created_at + interval '5 minutes' END,
       hourly, day, rent, fee, rent - fee, dep, dep_kind::deposit_kind,
       CASE WHEN dep_kind = 'DOCUMENT' THEN 'Original Aadhaar or college ID' END,
-      accept_mode::accept_mode, 0, 25,
+      accept_mode::accept_mode, 30, 25,
       CASE WHEN accept_mode = 'MANUAL' AND paid THEN created_at + interval '12 minutes' END,
       CASE WHEN status = 'PENDING_ACCEPTANCE' THEN NULL WHEN accept_mode = 'MANUAL' AND paid THEN created_at + interval '10 minutes' END,
       CASE WHEN paid AND start_at - interval '1 hour' <= now() THEN start_at - interval '1 hour' END,
@@ -271,7 +272,7 @@ const STEPS: [string, string][] = [
     `
     -- Every booking got an occupancy row at its hold; only slot-holding statuses keep it active (§8.4).
     INSERT INTO vehicle_occupancy (vehicle_id, kind, booking_id, occupied_range, is_active, hold_expires_at)
-    SELECT vehicle_id, 'BOOKING', id, tstzrange(start_at, end_at, '[)'),
+    SELECT vehicle_id, 'BOOKING', id, tstzrange(start_at, end_at + interval '30 minutes', '[)'),
       status IN ('HOLD', 'PENDING_ACCEPTANCE', 'CONFIRMED', 'ACTIVE'),
       CASE WHEN status = 'HOLD' THEN created_at + interval '5 minutes' END
     FROM bk;

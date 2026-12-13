@@ -107,22 +107,23 @@ export function addIstDays(istDate: IstDate, days: number): IstDate {
   return istDateOf(new Date(Date.UTC(y, m - 1, d, 12) - IST_OFFSET_MS + days * DAY_MS));
 }
 
+/** Bookings start and end on the hour or the half hour, in IST (D-61). */
+export const BOOKING_STEP_MIN = 30;
+
 /**
- * True when the moment is exactly on a whole hour **in IST** (RYDER books in whole IST hours only).
- * Note: IST is UTC+05:30, so 10:00 IST is 04:30 UTC — checking whole UTC hours would be wrong.
+ * True when the moment is exactly on a whole or half hour **in IST** (10:00 or 10:30).
+ * Note: IST is UTC+05:30, so 10:00 IST is 04:30 UTC: always check in IST, never in UTC.
  */
-export function isWholeHour(date: Date): boolean {
-  return (date.getTime() + IST_OFFSET_MS) % HOUR_MS === 0;
+export function isOnHalfHour(date: Date): boolean {
+  return (date.getTime() + IST_OFFSET_MS) % (BOOKING_STEP_MIN * 60_000) === 0;
 }
 
-/** Whole hours between two moments. Throws if either is not on a whole hour or end ≤ start. */
-export function wholeHoursBetween(start: Date, end: Date): number {
-  if (!isWholeHour(start) || !isWholeHour(end)) {
-    throw new Error("Start and end must be on whole hours");
-  }
-  const hours = (end.getTime() - start.getTime()) / HOUR_MS;
-  if (hours <= 0) throw new Error("End must be after start");
-  return hours;
+/** A rental length for people: `3 h`, `2 h 30 min`, `30 min`. */
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

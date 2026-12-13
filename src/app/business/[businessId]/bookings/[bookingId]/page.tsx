@@ -11,7 +11,7 @@ import { lateChargeNow, waitDiscountFor, PICKUP_EARLY_MINUTES } from "@/server/b
 import { vehicleStillOut } from "@/server/bookings/queries";
 import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
-import { formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
+import { formatDuration, formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise, paiseToRupeeInput } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { acceptBookingAction, declineBookingAction, pickupAction, returnAction } from "@/app/business/booking-actions";
@@ -47,7 +47,7 @@ async function BookingDetail({ params }: Props) {
         <p className="text-sm font-medium">{BOOKING_STATUS_LABEL[b.status]}</p>
         <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <Row label="Customer">{ctx.customer.name ?? "—"} · <a className="underline" href={`tel:${ctx.customer.phone}`}>{formatPhone(ctx.customer.phone)}</a></Row>
-          <Row label="Time">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</Row>
+          <Row label="Time">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({formatDuration(b.minutes)})</Row>
           <Row label="Total rent">{formatPaise(b.rentPaise)}</Row>
           <Row label="Reservation fee (paid online)">{formatPaise(b.reservationFeePaise)}</Row>
           <Row label="Security deposit (collect at pickup)">{describeDeposit(b)}</Row>

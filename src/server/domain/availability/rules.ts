@@ -4,10 +4,9 @@
  */
 import type { BusinessStatus, VehicleStatus } from "@/server/db/schema";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
-import { addIstDays, istDateOf, istMinuteOfDay, istWeekday, isWholeHour } from "@/lib/time";
+import { addIstDays, istDateOf, istMinuteOfDay, istWeekday, isOnHalfHour } from "@/lib/time";
 
 const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 
 /** §8.1/§8.3: half-open ranges [start, end) conflict when existingStart < newEnd AND newStart < existingEnd. */
 export function rangesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): boolean {
@@ -42,7 +41,7 @@ export type BookingVehicle = { status: VehicleStatus; minDurationHours: number }
 export type BookingRejection =
   | "VEHICLE_UNAVAILABLE"
   | "SHOP_UNAVAILABLE"
-  | "NOT_WHOLE_HOURS"
+  | "NOT_ON_HALF_HOUR"
   | "END_NOT_AFTER_START"
   | "PICKUP_IN_PAST"
   | "OUTSIDE_BOOKING_WINDOW"
@@ -55,7 +54,7 @@ export type BookingRejection =
 export const REJECTION_MESSAGE: Record<BookingRejection, string> = {
   VEHICLE_UNAVAILABLE: "This vehicle isn't available for booking.",
   SHOP_UNAVAILABLE: "This shop isn't taking bookings right now.",
-  NOT_WHOLE_HOURS: "Pickup and return must be on the hour (e.g. 10:00).",
+  NOT_ON_HALF_HOUR: "Pickup and return must be on the hour or half hour (e.g. 10:00 or 10:30).",
   END_NOT_AFTER_START: "Return must be after pickup.",
   PICKUP_IN_PAST: "Pickup time has already passed.",
   OUTSIDE_BOOKING_WINDOW: "Pickup must be today or tomorrow.",
@@ -104,11 +103,11 @@ export function checkBookingRequest(
   end: Date,
   vehicle: BookingVehicle,
   shop: BookingShop,
-): { ok: true; hours: number } | { ok: false; reason: BookingRejection } {
+): { ok: true; minutes: number } | { ok: false; reason: BookingRejection } {
   const no = (reason: BookingRejection) => ({ ok: false as const, reason });
   if (vehicle.status !== "ACTIVE") return no("VEHICLE_UNAVAILABLE");
   if (!isShopBookable(shop.status)) return no("SHOP_UNAVAILABLE");
-  if (!isWholeHour(start) || !isWholeHour(end)) return no("NOT_WHOLE_HOURS");
+  if (!isOnHalfHour(start) || !isOnHalfHour(end)) return no("NOT_ON_HALF_HOUR");
   if (end.getTime() <= start.getTime()) return no("END_NOT_AFTER_START");
   if (start.getTime() <= now.getTime()) return no("PICKUP_IN_PAST");
 
@@ -117,11 +116,11 @@ export function checkBookingRequest(
   const pickupDay = istDateOf(start);
   if (pickupDay < today || pickupDay > lastDay) return no("OUTSIDE_BOOKING_WINDOW");
 
-  const hours = (end.getTime() - start.getTime()) / HOUR_MS;
-  if (hours < vehicle.minDurationHours) return no("TOO_SHORT");
+  const minutes = (end.getTime() - start.getTime()) / MINUTE_MS;
+  if (minutes < vehicle.minDurationHours * 60) return no("TOO_SHORT");
   if (!isOpenForPickup(shop.hours, start)) return no("PICKUP_OUTSIDE_HOURS");
   if (!isOpenForReturn(shop.hours, end)) return no("RETURN_OUTSIDE_HOURS");
   if (shop.lockAt && end.getTime() > shop.lockAt.getTime()) return no("PAST_LOCK_TIME");
   if (isClosedAt(shop.closedUntil, now, start)) return no("SHOP_CLOSED_FOR_NOW");
-  return { ok: true, hours };
+  return { ok: true, minutes };
 }

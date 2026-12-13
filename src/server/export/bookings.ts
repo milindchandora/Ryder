@@ -38,7 +38,7 @@ async function loadBookings(db: DbOrTx, businessId: string, range: ExportRange) 
       status: bookings.status,
       startAt: bookings.startAt,
       endAt: bookings.endAt,
-      hours: bookings.hours,
+      minutes: bookings.minutes,
       acceptDeadline: bookings.acceptDeadline,
       customerName: users.name,
       customerPhone: users.phone,

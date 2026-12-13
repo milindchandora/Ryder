@@ -24,7 +24,7 @@ import { deliverSms, sweep } from "@/server/bookings/sweeper";
 import type { BookingDeps } from "@/server/bookings/core";
 import type { GatewayPayment, PaymentGateway } from "@/server/integrations/razorpay";
 import type { SmsSender } from "@/server/integrations/sms";
-import { istDateHourToUtc as at } from "@/lib/time";
+import { istDateHourToUtc as at, istDateMinuteToUtc } from "@/lib/time";
 import { createTestDb, fakeClock, resetDb } from "./helpers";
 
 const { db, pool } = createTestDb();
@@ -340,9 +340,11 @@ describe("late payments (§10.5.3)", () => {
 });
 
 /** A confirmed booking, made at NOW (10:20 IST), for the given hours today. */
+/** A confirmed booking today; hours may be halves (15.5 = 15:30, D-61). */
 async function confirmed(startHour: number, endHour: number, who = customerId) {
   await setMode("AUTO");
-  const { bookingId, paymentId } = await checkoutAndPay(at(TODAY, startHour), at(TODAY, endHour), who);
+  const half = (h: number) => istDateMinuteToUtc(TODAY, h * 60);
+  const { bookingId, paymentId } = await checkoutAndPay(half(startHour), half(endHour), who);
   expect(await processPayment(deps, paymentId)).toBe("CONFIRMED");
   return bookingId;
 }
@@ -392,11 +394,11 @@ describe("pickup and return", () => {
 });
 
 describe("wait discount (D-40)", () => {
-  /** First customer 12–15, second 15–19 (balance ₹140); the first comes back at `returnIso`. */
-  async function lateThenNext(returnIso: string, collected?: number, nextEnd = 19) {
+  /** First customer 12–15, second 15:30–19:30 right after the 30-minute gap (balance ₹140); the first comes back at `returnIso`. */
+  async function lateThenNext(returnIso: string, collected?: number, nextEnd = 19.5) {
     const [second] = await db.insert(users).values({ phone: "+919000000403" }).returning();
     const first = await confirmed(12, 15);
-    const next = await confirmed(15, nextEnd, second.id);
+    const next = await confirmed(15.5, nextEnd, second.id);
     setNow("2026-12-09T06:30:00Z");
     await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
     setNow(returnIso);
@@ -405,30 +407,30 @@ describe("wait discount (D-40)", () => {
     return { first, next: await booking(next) };
   }
 
-  it("waited 40 min: late customer pays 3 started quarters (₹45), next customer gets 2 full quarters (₹30)", async () => {
-    const { first, next } = await lateThenNext("2026-12-09T10:10:00Z"); // 15:40 IST
-    expect((await booking(first)).lateChargeCollectedPaise).toBe(4500);
+  it("waited 40 min: late customer pays 5 started quarters (₹75), next customer gets 2 full quarters (₹30)", async () => {
+    const { first, next } = await lateThenNext("2026-12-09T10:40:00Z"); // 16:10 IST: 70 min late, 40 min after 15:30
+    expect((await booking(first)).lateChargeCollectedPaise).toBe(7500);
     expect(next.waitDiscountPaise).toBe(3000);
     expect(next.waitDiscountFromBookingId).toBe(first);
   });
 
   it("waited under 15 minutes → no discount (the late customer still pays ₹15)", async () => {
-    const { next } = await lateThenNext("2026-12-09T09:40:00Z"); // 15:10 IST
+    const { next } = await lateThenNext("2026-12-09T10:10:00Z"); // 15:40 IST: waited 10 min
     expect(next.waitDiscountPaise).toBe(0);
   });
 
   it("never more than the shop actually collected", async () => {
-    const { next } = await lateThenNext("2026-12-09T10:10:00Z", 1000); // collected only ₹10 of ₹45
+    const { next } = await lateThenNext("2026-12-09T10:40:00Z", 1000); // collected only ₹10 of ₹75
     expect(next.waitDiscountPaise).toBe(1000);
   });
 
   it("never more than the balance the waiting customer owes", async () => {
-    const { next } = await lateThenNext("2026-12-09T10:10:00Z", undefined, 17); // 2 h: balance only ₹20
+    const { next } = await lateThenNext("2026-12-09T10:40:00Z", undefined, 17.5); // 2 h: balance only ₹20
     expect(next.waitDiscountPaise).toBe(2000);
   });
 
   it("nothing collected → no discount", async () => {
-    const { next } = await lateThenNext("2026-12-09T10:10:00Z", 0);
+    const { next } = await lateThenNext("2026-12-09T10:40:00Z", 0);
     expect(next.waitDiscountPaise).toBe(0);
   });
 });
@@ -447,12 +449,12 @@ describe("reminders and alerts", () => {
   it("vehicle still out when the next customer is due → the shop is alerted once", async () => {
     const [second] = await db.insert(users).values({ phone: "+919000000404" }).returning();
     const first = await confirmed(12, 15);
-    const next = await confirmed(15, 17, second.id);
+    const next = await confirmed(15.5, 17.5, second.id);
     setNow("2026-12-09T06:30:00Z");
     await markPickup(deps, businessId, first, ownerId, { documentsVerified: true });
-    setNow("2026-12-09T09:29:00Z");
+    setNow("2026-12-09T09:59:00Z"); // 15:29 IST
     expect((await sweep(deps, sms)).notBackAlerts).toBe(0);
-    setNow("2026-12-09T09:31:00Z");
+    setNow("2026-12-09T10:01:00Z"); // 15:31 IST
     expect((await sweep(deps, sms)).notBackAlerts).toBe(1);
     expect((await sweep(deps, sms)).notBackAlerts).toBe(0);
     expect(await outbox(next)).toContain("shopVehicleNotBack");

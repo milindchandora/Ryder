@@ -76,7 +76,7 @@ describe("holds", () => {
     if (!r.ok) return;
     expect(r.holdExpiresAt.toISOString()).toBe("2026-12-09T04:55:00.000Z");
     const [b] = await db.select().from(bookings).where(eq(bookings.id, r.bookingId));
-    expect(b).toMatchObject({ status: "HOLD", hours: 3, rentPaise: 18000, reservationFeePaise: 10000, balancePaise: 8000, acceptMode: "MANUAL", bufferMin: 0 });
+    expect(b).toMatchObject({ status: "HOLD", minutes: 180, rentPaise: 18000, reservationFeePaise: 10000, balancePaise: 8000, acceptMode: "MANUAL", bufferMin: 30 });
     const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, r.bookingId));
     expect(events).toHaveLength(1);
 
@@ -119,14 +119,20 @@ describe("holds", () => {
     expect(events.map((e) => e.toStatus)).toEqual(expect.arrayContaining(["HOLD", "EXPIRED"]));
   });
 
-  it("back-to-back bookings are allowed: a 12:00 return frees 12:00 (no buffer, D-14)", async () => {
+  it("the vehicle stays busy 30 minutes after each booking (D-61): a 14:00 return frees 14:30", async () => {
     const t = fakeClock(NOW);
+    const half = (h: number) => new Date(at(TODAY, h).getTime() + 30 * MIN);
     expect((await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).ok).toBe(true);
-    expect((await hold(t.clock, at(TODAY, 14), at(TODAY, 16))).ok).toBe(true);
-    expect(await hold(t.clock, at(TODAY, 13), at(TODAY, 15))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
+    expect(await hold(t.clock, at(TODAY, 14), at(TODAY, 16))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TODAY, 14), end: at(TODAY, 16) })).toHaveLength(0);
+    expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: half(14), end: half(16) })).toHaveLength(1);
+    expect(await hold(t.clock, half(14), half(16))).toMatchObject({ ok: true });
+    // A booking before another one must also leave 30 minutes: a 19:00 return blocks a 19:00 pickup.
+    expect((await hold(t.clock, at(TODAY, 19), at(TODAY, 21))).ok).toBe(true);
+    expect(await hold(t.clock, at(TODAY, 17), at(TODAY, 19))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
   });
 
-  it("if a shop is ever given a buffer, it is respected", async () => {
+  it("a shop's other buffer is respected (it stays a setting)", async () => {
     const t = fakeClock(NOW);
     await db.update(businessSettings).set({ bufferMin: 15 }).where(eq(businessSettings.businessId, businessId));
     expect((await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).ok).toBe(true);
@@ -138,7 +144,7 @@ describe("holds", () => {
     const t = fakeClock(NOW);
     expect(await hold(t.clock, at("2026-12-11", 10), at("2026-12-11", 12))).toMatchObject({ ok: false, reason: "OUTSIDE_BOOKING_WINDOW" });
     expect(await hold(t.clock, at(TODAY, 9), at(TODAY, 12))).toMatchObject({ ok: false, reason: "PICKUP_IN_PAST" });
-    expect(await hold(t.clock, new Date("2026-12-09T07:00:00Z"), at(TODAY, 15))).toMatchObject({ ok: false, reason: "NOT_WHOLE_HOURS" });
+    expect(await hold(t.clock, new Date("2026-12-09T07:15:00Z"), at(TODAY, 15))).toMatchObject({ ok: false, reason: "NOT_ON_HALF_HOUR" });
     expect(await hold(t.clock, at(TODAY, 19), at(TODAY, 22))).toMatchObject({ ok: false, reason: "RETURN_OUTSIDE_HOURS" });
     await db.update(businesses).set({ status: "LOCKED" }).where(eq(businesses.id, businessId));
     expect(await hold(t.clock, at(TODAY, 12), at(TODAY, 15))).toMatchObject({ ok: false, reason: "SHOP_UNAVAILABLE" });
@@ -158,11 +164,12 @@ describe("blocks (offline bookings)", () => {
     expect(b.ok).toBe(true);
     expect(await hold(t.clock, at(TODAY, 12), at(TODAY, 14))).toMatchObject({ ok: false, reason: "SLOT_TAKEN" });
     expect(await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TODAY, 14), end: at(TODAY, 16) })).toHaveLength(0);
-    // touching is fine: 15:00 pickup right after a block that ends 15:00, and a block right after it
+    // A block occupies exactly its time: 15:00 pickup right after a block that ends 15:00. A block after a booking
+    // keeps the booking's 30-minute gap (D-61): not at 17:00, from 17:30.
     expect((await hold(t.clock, at(TODAY, 15), at(TODAY, 17))).ok).toBe(true);
-    expect(
-      await createBlock({ db, clock: t.clock }, businessId, ownerId, { vehicleId, start: at(TODAY, 17), end: at(TODAY, 18), reason: "PHONE", note: "" }),
-    ).toMatchObject({ ok: true });
+    const block = (start: Date, end: Date) => createBlock({ db, clock: t.clock }, businessId, ownerId, { vehicleId, start, end, reason: "PHONE", note: "" });
+    expect(await block(at(TODAY, 17), at(TODAY, 18))).toMatchObject({ ok: false });
+    expect(await block(new Date(at(TODAY, 17).getTime() + 30 * MIN), at(TODAY, 18))).toMatchObject({ ok: true });
     expect(
       await createBlock({ db, clock: t.clock }, businessId, ownerId, { vehicleId, start: at(TODAY, 16), end: at(TODAY, 18), reason: "PHONE", note: "" }),
     ).toMatchObject({ ok: false });
@@ -203,7 +210,7 @@ describe("search", () => {
     const t = fakeClock(NOW);
     const res = await searchAvailableVehicles(db, t.clock(), { cityId, start: at(TOMORROW, 9), end: at(TOMORROW, 19) });
     expect(res).toHaveLength(1);
-    expect(res[0]).toMatchObject({ hours: 10, rentPaise: 50000, reservationFeePaise: 10000, area: "Alkapuri" });
+    expect(res[0]).toMatchObject({ minutes: 600, rentPaise: 50000, reservationFeePaise: 10000, area: "Alkapuri" });
   });
 
   it("hides vehicles that aren't active and shops that aren't approved", async () => {
@@ -243,6 +250,6 @@ describe("open-for-bookings switch (D-41)", () => {
     if (kept.ok) expect((await db.select().from(bookings).where(eq(bookings.id, kept.bookingId)))[0].status).toBe("HOLD");
 
     await reopenShop(db, businessId, t.clock());
-    expect((await hold(t.clock, at(TODAY, 13), at(TODAY, 15))).ok).toBe(true);
+    expect((await hold(t.clock, new Date(at(TODAY, 13).getTime() + 30 * MIN), new Date(at(TODAY, 15).getTime() + 30 * MIN))).ok).toBe(true);
   });
 });

@@ -22,7 +22,8 @@ export type ReportBooking = {
   status: BookingStatus;
   startAt: Date;
   endAt: Date;
-  hours: number;
+  /** Rental length in minutes (D-61). */
+  minutes: number;
   acceptDeadline: Date | null;
   customerName: string | null;
   customerPhone: string;
@@ -48,7 +49,7 @@ export type VehicleSection = {
   vehicle: ReportVehicle;
   bookings: ReportBooking[];
   counted: number;
-  hours: number;
+  minutes: number;
   /** 0–100, rounded; null when the shop wasn't open at all in the range. */
   busyPercent: number | null;
   money: Money;
@@ -59,7 +60,7 @@ export type DaySection = {
   /** Every listed booking picked up that day, in pickup order. */
   bookings: ReportBooking[];
   counted: number;
-  hours: number;
+  minutes: number;
   money: Money;
 };
 
@@ -68,7 +69,7 @@ export type BookingReport = {
   days: DaySection[];
   listed: number;
   counted: number;
-  hours: number;
+  minutes: number;
   busyPercent: number | null;
   money: Money;
   statusCounts: { status: BookingStatus; count: number }[];
@@ -114,32 +115,32 @@ export function buildBookingReport(input: {
   openHours: number;
 }): BookingReport {
   const listed = input.bookings.filter(isListed).sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
-  const busy = (hours: number, vehicles: number) =>
-    input.openHours > 0 && vehicles > 0 ? Math.min(100, Math.round((hours / (input.openHours * vehicles)) * 100)) : null;
+  const busy = (minutes: number, vehicles: number) =>
+    input.openHours > 0 && vehicles > 0 ? Math.min(100, Math.round((minutes / (input.openHours * 60 * vehicles)) * 100)) : null;
 
   const sections = input.vehicles.map((vehicle): VehicleSection => {
     const bookings = listed.filter((b) => b.vehicleId === vehicle.id);
     const served = bookings.filter(counts);
-    const hours = served.reduce((n, b) => n + b.hours, 0);
+    const minutes = served.reduce((n, b) => n + b.minutes, 0);
     return {
       vehicle,
       bookings,
       counted: served.length,
-      hours,
-      busyPercent: busy(hours, 1),
+      minutes,
+      busyPercent: busy(minutes, 1),
       money: bookings.map(bookingMoney).reduce(add, ZERO),
     };
   });
-  const hours = sections.reduce((n, s) => n + s.hours, 0);
+  const minutes = sections.reduce((n, s) => n + s.minutes, 0);
   const days: DaySection[] = [];
   for (const b of listed) {
     const date = istDateOf(b.startAt);
     let day = days[days.length - 1];
-    if (!day || day.date !== date) days.push((day = { date, bookings: [], counted: 0, hours: 0, money: ZERO }));
+    if (!day || day.date !== date) days.push((day = { date, bookings: [], counted: 0, minutes: 0, money: ZERO }));
     day.bookings.push(b);
     if (counts(b)) {
       day.counted += 1;
-      day.hours += b.hours;
+      day.minutes += b.minutes;
     }
     day.money = add(day.money, bookingMoney(b));
   }
@@ -148,8 +149,8 @@ export function buildBookingReport(input: {
     days,
     listed: listed.length,
     counted: sections.reduce((n, s) => n + s.counted, 0),
-    hours,
-    busyPercent: busy(hours, sections.length),
+    minutes,
+    busyPercent: busy(minutes, sections.length),
     money: sections.map((s) => s.money).reduce(add, ZERO),
     statusCounts: STATUS_ORDER.map((status) => ({ status, count: listed.filter((b) => b.status === status).length })).filter((s) => s.count > 0),
   };
@@ -162,7 +163,7 @@ export function buildBookingReport(input: {
 export function rankVehicles(sections: VehicleSection[]): VehicleSection[] {
   return sections
     .filter((s) => s.vehicle.active !== false || s.bookings.length > 0)
-    .sort((a, b) => b.money.rentPaise - a.money.rentPaise || b.counted - a.counted || b.hours - a.hours);
+    .sort((a, b) => b.money.rentPaise - a.money.rentPaise || b.counted - a.counted || b.minutes - a.minutes);
 }
 
 /** Hours the shop is open from `fromDay` to `toDay` (inclusive), given minutes open per weekday (0 = Sunday). */

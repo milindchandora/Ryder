@@ -1,6 +1,6 @@
 # RYDER — Complete Project Instructions
 
-> Version 19 · Last updated: 2026-12-14
+> Version 20 · Last updated: 2026-12-14
 > This is the **single source of truth** for RYDER. It replaces `RYDER_SPEC.md` (v1) and all earlier drafts.
 > When the code project is created, place this file in the project root (and name it `CLAUDE.md`, or have `CLAUDE.md` point to it) so AI coding tools load it automatically.
 
@@ -52,7 +52,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | **Accept mode** | Per-shop setting: `MANUAL` (shop accepts/declines every request) or `AUTO` (every paid request is confirmed instantly) |
 | **Hourly price / 24-hour price** | The two prices the owner enters for each vehicle |
 | **Late return charge** | 25% of the vehicle's hourly price for every started 15 minutes late. On by default; the owner can switch it off |
-| **Buffer** | Optional gap kept free after each booking. **0 by default** (D-14) |
+| **Buffer** | Gap kept free after each booking: **30 minutes** (D-61) |
 | **Wait discount** | Money off the balance for a customer who had to wait because the previous customer returned the vehicle late (D-40) |
 | **Booking window** | Which days a customer can book: **today or tomorrow** only (IST calendar dates) |
 | **Plan** | Subscription tier, defined by maximum number of active vehicles |
@@ -79,10 +79,10 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | ID | Decision |
 |---|---|
 | D-10 | Checkout creates a **5-minute hold**. If payment isn't completed in 5 minutes, the hold expires and the slot is free. |
-| D-11 | Customers book with a **start date-time and end date-time**, in **whole hours only** (10:00, 11:00…). Rent is always a whole number of hours. |
+| D-11 | Customers book with a **start date-time and end date-time**, in **whole hours only** (10:00, 11:00…). Rent is always a whole number of hours. *(Changed 2026-12-14 by D-61: half hours allowed.)* |
 | D-12 | **Booking window: same day or the next day only.** The pickup date must be today or tomorrow (IST). The rental itself may last longer. |
 | D-13 | Pickup and return times must be **inside the shop's opening hours**, which the owner enters in **24-hour format** (e.g. 08:00–21:00). |
-| D-14 | **No buffer between bookings** (changed 2026-12-09, was 15 min): a vehicle returned at 12:00 can be booked from 12:00. The buffer stays a per-shop setting (default 0) in case it is ever needed. |
+| D-14 | **No buffer between bookings** (changed 2026-12-09, was 15 min): a vehicle returned at 12:00 can be booked from 12:00. The buffer stays a per-shop setting (default 0) in case it is ever needed. *(Changed 2026-12-14 by D-61: 30 minutes.)* |
 | D-15 | **Accept mode is chosen per shop**: `MANUAL` or `AUTO`. Default: `MANUAL`. *(Changed 2026-12-11 by D-47: the owner chooses; admin can too.)* |
 | D-16 | In `MANUAL` mode the shop has **10 minutes** to accept or decline. No response → request expires and the customer is refunded. |
 | D-17 | **Cancellation policy will be added later.** Only the refund cases in §10.5 exist now. |
@@ -117,7 +117,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-34 | 2026-12-08 | **Vehicle photos:** up to 6 per vehicle, JPG/PNG/WebP checked by file content, max 5 MB (the browser shrinks photos to 1600 px first). Stored in a local folder in development; Cloudflare R2 must be configured before Phase 8. Registration numbers are unique across RYDER. |
 | D-35 | 2026-12-08 | **Payments start in Razorpay test mode; no GST/company needed yet.** The pilot runs on test keys; live keys and company details are added later without code changes. **Route isn't available in test mode**, so payouts to shops go through a small `ShopPayouts` interface: in test mode it records a *simulated* transfer (and reversal) in our database; the Razorpay Route version is plugged in when the live account has Route activated. |
 | D-36 | 2026-12-09 | **Every shop has "Get directions".** Owners may paste their Google Maps share link (only Google Maps links are accepted); customers tap it to open directions. Without a link, directions are built from the written address, so every shop always has one. Shown in the dashboard now, and to customers on the shop/vehicle page and in the booking confirmation (Phases 4–5). |
-| D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) and use 15-minute steps;** bookings use whole hours. With no buffer (D-14), bookings and blocks may touch end-to-start. |
+| D-37 | 2026-12-09 | **Blocks occupy exactly [start, end) and use 15-minute steps;** bookings use whole hours. With no buffer (D-14), bookings and blocks may touch end-to-start. *(D-61: half hours, and a block can't start in the 30 minutes after a booking.)* |
 | D-38 | 2026-12-09 | **Background jobs run as one "sweeper" instead of Inngest.** Every minute it expires unpaid holds (after a 15-minute grace for late payments), times out unanswered requests, sends the 5-minute reminder, pickup reminders and "vehicle not back" alerts, and sends queued SMS. Production calls `/api/cron/tick` (protected by `CRON_SECRET`); in development it runs inside the server every 30 seconds. Each step is safe to run twice. SMS go into an outbox table in the same transaction as the change, and are sent afterwards (§17). |
 | D-39 | 2026-12-09 | **Every reservation-fee payment uses Razorpay manual capture** (MANUAL and AUTO alike) with a 30-minute capture window. AUTO captures straight after payment; MANUAL captures when the shop accepts. A payment we never capture (declined, timed out, paid after the slot was taken) is **auto-refunded by Razorpay** when the window ends; we record it as `RELEASED`. A captured fee that must be returned is refunded through the Refunds API (`REFUNDED`). Answers §15's "before building payments" question 2; question 1 (UPI with manual capture) is checked in the test account. |
 | D-40 | 2026-12-09 | **Wait discount.** If a customer returns a vehicle late and the next customer had to wait, the next customer gets **the same rate per *full* 15 minutes waited**, taken off the balance at pickup. It is capped at the late charge the shop actually collected from the late customer (minus discounts already given from it) and at the balance due. Because the late customer pays per *started* 15 minutes and the waiting customer gets back per *full* 15 minutes, the shop never pays out more than it collected. Shown to staff at pickup and to the customer on their booking. |
@@ -141,6 +141,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 | D-58 | 2026-12-14 | **Built and checked for production size.** RYDER is sold to real shops, so it is tested against a separate load database (`ryder_load`, never the dev or test one) with 300 shops, 6,000 vehicles, 50,000 customers and about 1 million bookings over two years. Targets: search < 0.3 s, any page's data < 1 s, a sweeper tick < 1 s. Rules that follow: anything that runs every minute or on every page reads only open bookings through an index, never the whole history; lists never run one query per row; long PDFs are paginated in code (each page laid out once). Every new list, job or report is added to `npm run load:check`. Load-test data is generated, never copied from real customers. |
 | D-59 | 2026-12-14 | **Booking PDF: at most 3 months, and fast.** One PDF covers any range up to **92 days** (any three calendar months); the 1-year option is dropped (owner's choice), so no background generation is needed (§12). Quick picks: Today, This month, Last month, Last 7 days, Last 3 months. The PDF is drawn directly with **pdfkit** (the library the old renderer used underneath, now used on its own), pages planned in code, and Noto Sans loaded without its shaping tables (our text is Latin, digits and ₹): a busy shop's 3 months, 116 pages, take about 2 seconds instead of minutes. Layout and contents unchanged (D-52, D-53). |
 | D-60 | 2026-12-14 | **Booking PDF: summary and day by day only.** The vehicle-by-vehicle part (D-52) is dropped (owner's choice): page 1 already has each vehicle's totals, and the day-by-day part (D-53) lists every booking with its vehicle and number. A busy shop's 3 months is about half the pages it was. |
+| D-61 | 2026-12-14 | **Half hours, and a 30-minute gap after every booking** (owner's choice; replaces D-11's whole hours and D-14's no buffer). (1) Pickup and return may be **on the hour or the half hour** (10:00, 10:30…), checked on the server; a half hour costs **half the hourly price** (rounded up to a whole paisa), still capped by the 24-hour price (§10.2). The minimum rental stays in whole hours. (2) The vehicle **stays busy 30 minutes after each booking** (`buffer_min` = 30 for every shop, still a setting): a vehicle returned at 12:00 can next be picked up at 12:30, and a booking must end 30 minutes before the next one starts. Blocks still occupy exactly their own time (D-37), but can't start inside a booking's 30 minutes. Bookings already made keep the gap they were made with. (3) The wait discount (D-40) and the "vehicle still out" alert are unchanged: the next customer only waits if the late return eats the whole gap. Bookings store their length in **minutes**; screens show "2 h 30 min". |
 
 ---
 
@@ -161,7 +162,7 @@ Launch is in **one city**, but nothing may be built only for that city. New citi
 ### IN the MVP
 - One launch city (stored as data)
 - Vehicle types: **bikes and scooters**
-- Bookings for today or tomorrow, in whole hours, hourly or longer
+- Bookings for today or tomorrow, on the hour or half hour (D-61), an hour or longer
 - **Customer website:** search, results, filters, vehicle details, shop profile, OTP login, checkout, reservation-fee payment, confirmation, booking history
 - **Shop dashboard:** profile and opening hours, vehicles, prices, late return charge on/off, availability calendar, blocks, bookings (accept/decline in `MANUAL` mode, pickup, return), customers, staff, subscription, PDF export, basic stats
 - **Admin panel:** shop approvals, shops with settings, vehicles, customers, bookings, subscription plans, suspend shops/vehicles, platform stats
@@ -208,7 +209,7 @@ City ─< Branch >─ Business ─< BusinessMember (OWNER | STAFF) >─ User
                      │     accept_mode (MANUAL|AUTO), default_reservation_fee_paise (10000),
                      │     opening_hours (per weekday, 24-hour format),
                      │     late_charge_enabled (true), late_charge_percent (25),
-                     │     buffer_min (0), accept_timeout_min (10), booking_window_days (2 = today + tomorrow)
+                     │     buffer_min (30, D-61), accept_timeout_min (10), booking_window_days (2 = today + tomorrow)
                      └─< Subscription >─ Plan (name, max_vehicles, price_paise)
 VehicleType (bike, scooter, car…)   ← database rows, not code enums
 ```
@@ -223,19 +224,19 @@ VehicleType (bike, scooter, car…)   ← database rows, not code enums
 ## 8. Availability Rules
 
 1. A booking or block covers `[start, end)`: start included, end excluded.
-2. A booking occupies the vehicle for `[start, end + buffer)`; the buffer is 0 (D-14), so it occupies exactly `[start, end)`.
+2. A booking occupies the vehicle for `[start, end + buffer)`; the buffer is 30 minutes (D-61).
 3. Two ranges conflict if `existingStart < newEnd AND newStart < existingEnd`.
 4. Slot-occupying bookings: `HOLD`, `PENDING_ACCEPTANCE`, `CONFIRMED`, `ACTIVE`. All active blocks also occupy.
 5. A vehicle appears in search for a range only if **all** are true:
    - vehicle is `ACTIVE`
    - shop is in `TRIAL`, `ACTIVE` or `GRACE` (not `LOCKED`, `SUSPENDED`, `PENDING_APPROVAL`, `REJECTED`)
-   - pickup date is today or tomorrow (IST), pickup is in the future, and start/end are on whole hours
+   - pickup date is today or tomorrow (IST), pickup is in the future, and start/end are on the hour or half hour (D-61)
    - the range is at least the vehicle's minimum duration
    - pickup and return are inside the shop's opening hours
    - the range does not run past the shop's scheduled lock time (if unpaid in grace)
    - nothing conflicting occupies the range
 6. **Double bookings are blocked by the database itself** (Part B §17).
-7. *Example:* Vehicle #17 booked 16:00–20:00. 17:00–19:00 ❌ · 20:00–22:00 ✅ (back-to-back is allowed).
+7. *Example:* Vehicle #17 booked 16:00–20:00 (busy until 20:30). 17:00–19:00 ❌ · 20:00–22:00 ❌ · 20:30–22:00 ✅ · 13:00–15:30 ✅ · 13:00–16:00 ❌.
 
 **Offline bookings:** walk-in, phone and WhatsApp bookings must be entered as a **Block**. Creating a block must take ≤ 3 taps from the calendar.
 
@@ -285,15 +286,16 @@ At pickup, staff must tick **"documents verified"** before the booking can becom
 ### 10.2 Rental price (owner-set)
 For each vehicle the owner enters an **hourly price** and a **24-hour price**.
 ```
-hours        = booking length in whole hours (D-11)
-full_days    = floor(hours / 24)
-extra_hours  = hours mod 24
-rent = full_days × price_24h + min(extra_hours × hourly_price, price_24h)
+minutes      = booking length, in whole half hours (D-61)
+full_days    = floor(minutes / 1440)
+half_hours   = (minutes mod 1440) / 30
+rent = full_days × price_24h + min(ceil(half_hours × hourly_price / 2), price_24h)
 ```
 *Example:* hourly ₹60, 24-hour ₹500.
 - 3 h → ₹180
 - 10 h → ₹500 (capped: 10 × 60 = ₹600 is more than the 24-hour price)
 - 26 h → ₹500 + ₹120 = ₹620
+- 2 h 30 min → ₹150 (a half hour costs half the hourly price)
 
 Minimum duration is enforced.
 
@@ -479,7 +481,7 @@ Business rules live **only** in `server/domain`, so a future mobile app can reus
 - All templates in one file with their DLT template IDs.
 
 ## 18. Required Tests
-- **Availability:** overlap, touching ranges (allowed), contained, containing; back-to-back bookings (no buffer); blocks; **20 parallel requests → exactly 1 hold**; hold at 4:59 still blocks, at 5:01 frees; pickup after tomorrow (IST) rejected; pickup in the past rejected; non-whole-hour times rejected; outside opening hours rejected; slot past lock time rejected.
+- **Availability:** overlap, touching ranges (allowed), contained, containing; the 30-minute gap after a booking (D-61); blocks; **20 parallel requests → exactly 1 hold**; hold at 4:59 still blocks, at 5:01 frees; pickup after tomorrow (IST) rejected; pickup in the past rejected; non-whole-hour times rejected; outside opening hours rejected; slot past lock time rejected.
 - **Lifecycle:** every allowed and forbidden transition; `MANUAL` accept / decline / 10-min timeout; `AUTO` confirms instantly; late webhook after hold expiry → refund; lock with future bookings → cancel + refund + transfer reversal.
 - **Pricing:** the §10.2 examples (3 h, 10 h cap, 26 h); late charge per started 15 minutes (§10.4 examples); minimum duration; per-vehicle reservation fee; vehicle save rejected when minimum rent < fee.
 - **Subscriptions:** trial → grace → locked on the correct IST days; locked shop can export PDF but nothing else; resubscribe restores; vehicle limit per plan (10/25/50).

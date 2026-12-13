@@ -5,8 +5,8 @@ import {
   formatIstTime,
   istDateHourToUtc,
   istDateOf,
-  isWholeHour,
-  wholeHoursBetween,
+  formatDuration,
+  isOnHalfHour,
 } from "@/lib/time";
 
 describe("IST conversion", () => {
@@ -42,22 +42,19 @@ describe("IST conversion", () => {
   });
 });
 
-describe("whole hours", () => {
-  it("treats IST whole hours as whole hours, even though they are UTC half-hours", () => {
-    expect(isWholeHour(new Date("2026-12-07T04:30:00Z"))).toBe(true); // 10:00 IST
-    expect(isWholeHour(new Date("2026-12-07T05:00:00Z"))).toBe(false); // 10:30 IST
-    expect(isWholeHour(new Date("2026-12-07T04:30:01Z"))).toBe(false);
+describe("half hours (D-61)", () => {
+  it("checks the hour or half hour in IST, not UTC", () => {
+    expect(isOnHalfHour(new Date("2026-12-07T04:30:00Z"))).toBe(true); // 10:00 IST
+    expect(isOnHalfHour(new Date("2026-12-07T05:00:00Z"))).toBe(true); // 10:30 IST
+    expect(isOnHalfHour(new Date("2026-12-07T05:15:00Z"))).toBe(false); // 10:45 IST
+    expect(isOnHalfHour(new Date("2026-12-07T04:30:01Z"))).toBe(false);
   });
 
-  it("counts hours between two IST whole hours", () => {
-    const start = istDateHourToUtc("2026-12-07", 10);
-    const end = istDateHourToUtc("2026-12-08", 12);
-    expect(wholeHoursBetween(start, end)).toBe(26);
-  });
-
-  it("rejects end before start", () => {
-    const t = istDateHourToUtc("2026-12-07", 10);
-    expect(() => wholeHoursBetween(t, t)).toThrow();
+  it("writes rental lengths and times of day for people", () => {
+    expect(formatDuration(180)).toBe("3 h");
+    expect(formatDuration(150)).toBe("2 h 30 min");
+    expect(formatDuration(30)).toBe("30 min");
+    expect(formatDuration(26 * 60 + 30)).toBe("26 h 30 min");
   });
 });
 

@@ -13,7 +13,7 @@ import path from "node:path";
 import PDFDocument from "pdfkit";
 import { formatPaise } from "@/lib/money";
 import { formatPhone, type E164Phone } from "@/lib/phone";
-import { formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc, istWeekday } from "@/lib/time";
+import { formatDuration, formatIstDate, formatIstDateTime, formatIstTime, istDateHourToUtc, istWeekday } from "@/lib/time";
 import type { BookingStatus } from "@/server/domain/booking/lifecycle";
 import { bookingMoney, counts, type Money, type ReportBooking, type ReportVehicle } from "@/server/domain/export/report";
 import type { ShopReport } from "./bookings";
@@ -151,7 +151,7 @@ function dayRow(b: ReportBooking, vehicle: ReportVehicle | undefined): string[] 
     vehicle?.registrationNumber ?? "—",
     b.customerName ?? "—",
     formatPhone(b.customerPhone as E164Phone),
-    `${b.hours} h`,
+    formatDuration(b.minutes),
     STATUS_TEXT[b.status],
     counts(b) ? rupees(b.rentPaise) : `(${rupees(b.rentPaise)})`,
     ...moneyCells(m).slice(1),
@@ -193,11 +193,11 @@ export function planBookingPdf(data: ShopReport): Item[][] {
         x.vehicle.label,
         x.vehicle.registrationNumber,
         x.bookings.length > x.counted ? `${x.counted} (+${x.bookings.length - x.counted} not served)` : String(x.counted),
-        `${x.hours} h`,
+        formatDuration(x.minutes),
         ...moneyCells(x.money),
         busy(x.busyPercent),
       ]),
-      ["All vehicles", "", String(report.counted), `${report.hours} h`, ...moneyCells(report.money), busy(report.busyPercent)],
+      ["All vehicles", "", String(report.counted), formatDuration(report.minutes), ...moneyCells(report.money), busy(report.busyPercent)],
     ),
     block({ k: "h2", text: "Bookings by status" }, { keepWithNext: 3 }),
     report.statusCounts.length === 0
@@ -218,7 +218,7 @@ export function planBookingPdf(data: ShopReport): Item[][] {
       ...tableBlocks(
         DAY_COLS,
         d.bookings.map((b) => dayRow(b, vehicleById.get(b.vehicleId))),
-        ["Day total", "", "", "", "", `${d.hours} h`, `${d.counted} served`, ...moneyCells(d.money)],
+        ["Day total", "", "", "", "", formatDuration(d.minutes), `${d.counted} served`, ...moneyCells(d.money)],
         { title: `${WEEKDAYS[istWeekday(noon)]}, ${formatIstDate(noon)}`, detail: `${open ? `Open ${open}` : "Closed"} · ${plural(d.bookings.length, "booking")}` },
       ),
     );

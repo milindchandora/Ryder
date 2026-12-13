@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minimumRentPaise, rentCoversFee, rentForHours } from "@/server/domain/pricing/rent";
+import { minimumRentPaise, rentCoversFee, rentForHours, rentForMinutes } from "@/server/domain/pricing/rent";
 import { formatMinutes, parseDayHours, parseHhmm, summarizeHours } from "@/server/domain/shop/opening-hours";
 import { actionAllowedInState, can, dashboardClosed, isShopEditable, normalizeRegistration, openWhenClosed } from "@/server/domain/shop/rules";
 import { detectImageExt, isValidStorageKey } from "@/server/integrations/storage";
@@ -17,6 +17,16 @@ describe("rent (§10.2)", () => {
     expect(rentForHours(48, prices)).toBe(1000_00);
     expect(() => rentForHours(0, prices)).toThrow();
     expect(() => rentForHours(1.5, prices)).toThrow();
+  });
+
+  it("a half hour costs half the hourly price (D-61)", () => {
+    expect(rentForMinutes(30, prices)).toBe(30_00); // hourly ₹60
+    expect(rentForMinutes(150, prices)).toBe(150_00); // 2 h 30 min
+    expect(rentForMinutes(9 * 60 + 30, prices)).toBe(500_00); // capped at the 24-hour price
+    expect(rentForMinutes(24 * 60 + 30, prices)).toBe(530_00);
+    expect(rentForMinutes(30, { hourlyPricePaise: 75_55, dayPricePaise: 500_00 })).toBe(37_78); // half a paisa rounds up
+    expect(() => rentForMinutes(45, prices)).toThrow();
+    expect(() => rentForMinutes(0, prices)).toThrow();
   });
   it("minimum rent uses the vehicle's minimum duration", () => {
     expect(minimumRentPaise({ ...prices, reservationFeePaise: 100_00, minDurationHours: 2 })).toBe(120_00);

@@ -33,11 +33,11 @@ describe("range overlap (§8.1–8.3)", () => {
 
 describe("booking request checks (§8.5)", () => {
   it("accepts a valid request today and tomorrow", () => {
-    expect(check(at(TODAY, 12), at(TODAY, 15))).toEqual({ ok: true, hours: 3 });
-    expect(check(at(TOMORROW, 8), at(TOMORROW, 21))).toEqual({ ok: true, hours: 13 });
+    expect(check(at(TODAY, 12), at(TODAY, 15))).toEqual({ ok: true, minutes: 180 });
+    expect(check(at(TOMORROW, 8), at(TOMORROW, 21))).toEqual({ ok: true, minutes: 780 });
   });
   it("allows multi-day rentals that start in the window", () => {
-    expect(check(at(TOMORROW, 9), at("2026-12-12", 9))).toEqual({ ok: true, hours: 48 });
+    expect(check(at(TOMORROW, 9), at("2026-12-12", 9))).toEqual({ ok: true, minutes: 2880 });
   });
   it("rejects pickup after tomorrow (IST)", () => {
     expect(check(at("2026-12-11", 9), at("2026-12-11", 12))).toEqual({ ok: false, reason: "OUTSIDE_BOOKING_WINDOW" });
@@ -46,21 +46,23 @@ describe("booking request checks (§8.5)", () => {
     expect(check(at(TODAY, 10), at(TODAY, 13))).toEqual({ ok: false, reason: "PICKUP_IN_PAST" });
     expect(check(at("2026-12-08", 12), at("2026-12-08", 15))).toEqual({ ok: false, reason: "PICKUP_IN_PAST" });
   });
-  it("rejects times that aren't whole IST hours", () => {
-    expect(check(d("2026-12-09T07:00:00Z"), at(TODAY, 15))).toEqual({ ok: false, reason: "NOT_WHOLE_HOURS" }); // 12:30 IST
-    expect(check(at(TODAY, 12), d("2026-12-09T09:45:00Z"))).toEqual({ ok: false, reason: "NOT_WHOLE_HOURS" }); // 15:15 IST
+  it("allows half hours (D-61) and rejects times that aren't on an IST hour or half hour", () => {
+    expect(check(d("2026-12-09T07:00:00Z"), at(TODAY, 15))).toEqual({ ok: true, minutes: 150 }); // 12:30 IST → 15:00
+    expect(check(at(TODAY, 12), d("2026-12-09T10:00:00Z"))).toEqual({ ok: true, minutes: 210 }); // 12:00 → 15:30 IST
+    expect(check(d("2026-12-09T07:15:00Z"), at(TODAY, 15))).toEqual({ ok: false, reason: "NOT_ON_HALF_HOUR" }); // 12:45 IST
+    expect(check(at(TODAY, 12), d("2026-12-09T09:45:00Z"))).toEqual({ ok: false, reason: "NOT_ON_HALF_HOUR" }); // 15:15 IST
   });
   it("rejects pickup or return outside opening hours", () => {
     expect(check(at(TOMORROW, 7), at(TOMORROW, 10))).toEqual({ ok: false, reason: "PICKUP_OUTSIDE_HOURS" });
     expect(check(at(TODAY, 21), at(TODAY, 23))).toEqual({ ok: false, reason: "PICKUP_OUTSIDE_HOURS" });
     expect(check(at(TODAY, 19), at(TODAY, 22))).toEqual({ ok: false, reason: "RETURN_OUTSIDE_HOURS" });
-    expect(check(at(TODAY, 18), at(TODAY, 21))).toEqual({ ok: true, hours: 3 }); // return right at closing
+    expect(check(at(TODAY, 18), at(TODAY, 21))).toEqual({ ok: true, minutes: 180 }); // return right at closing
     const closedThursday = allWeek.filter((h) => h.weekday !== 4);
     expect(check(at(TOMORROW, 10), at(TOMORROW, 12), { hours: closedThursday })).toEqual({ ok: false, reason: "PICKUP_OUTSIDE_HOURS" });
   });
   it("a shop open until 24:00 accepts a midnight return", () => {
     const lateShop = allWeek.map((h) => ({ ...h, closeMinute: 24 * 60 }));
-    expect(check(at(TODAY, 20), at(TOMORROW, 0), { hours: lateShop })).toEqual({ ok: true, hours: 4 });
+    expect(check(at(TODAY, 20), at(TOMORROW, 0), { hours: lateShop })).toEqual({ ok: true, minutes: 240 });
   });
   it("enforces the vehicle's minimum duration", () => {
     expect(check(at(TODAY, 12), at(TODAY, 13))).toEqual({ ok: false, reason: "TOO_SHORT" });

@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
-import { formatIstDateTime } from "@/lib/time";
+import { formatDuration, formatIstDateTime } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 
@@ -55,7 +55,7 @@ async function Booking({ params }: Props) {
         <StatusBadge status={b.status} />
         <h1 className="mt-2 text-2xl font-bold tracking-tight">{ctx.vehicle.brand} {ctx.vehicle.model}</h1>
         <p className="mt-1 font-mono text-sm text-neutral-700">Vehicle number: {ctx.vehicle.registrationNumber}</p>
-        <p className="mt-1 text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({b.hours} h)</p>
+        <p className="mt-1 text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({formatDuration(b.minutes)})</p>
 
         {b.status === "HOLD" && (
           <Link href={`/checkout/${b.id}`} className="mt-4 inline-block font-medium text-brand">Continue to payment →</Link>
