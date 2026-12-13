@@ -10,6 +10,7 @@ import { SMS } from "@/server/integrations/sms/templates";
 import type { SmsSender } from "@/server/integrations/sms";
 import { advanceSubscriptions } from "@/server/subscriptions/advance";
 import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions/boosters";
+import { findMissedPayments } from "@/server/payments/reconcile";
 import { captureAndConfirm } from "./checkout";
 import { loadBookingContext, queueSms, shopBookingLink, transition, type BookingDeps } from "./core";
 
@@ -24,7 +25,11 @@ const min = (n: number) => n * 60_000;
 export type SweepReport = Record<string, number>;
 
 export async function sweep(deps: BookingDeps, sms: SmsSender): Promise<SweepReport> {
+  // First: payments Razorpay took that never reached us (e.g. Back pressed while it redirected), so a paid
+  // checkout is never expired as unpaid.
+  const missedPaymentsFound = await findMissedPayments(deps);
   const report: SweepReport = {
+    missedPaymentsFound,
     holdsExpired: await expireOldHolds(deps),
     autoCapturesRetried: await retryAutoCaptures(deps),
     requestsTimedOut: await timeOutRequests(deps),

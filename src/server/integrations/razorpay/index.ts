@@ -14,6 +14,8 @@ export interface PaymentGateway {
   /** `capture` defaults to "manual" (booking fees, D-39); subscription payments use "automatic" (D-48). */
   createOrder(input: { amountPaise: number; receipt: string; notes: Record<string, string>; capture?: "manual" | "automatic" }): Promise<{ orderId: string }>;
   fetchPayment(paymentId: string): Promise<GatewayPayment>;
+  /** Every payment attempt made on an order (failed ones included). */
+  fetchOrderPayments(orderId: string): Promise<GatewayPayment[]>;
   /** Captures an authorized payment. Safe to call twice: an already-captured payment counts as success. */
   capture(paymentId: string, amountPaise: number): Promise<void>;
   refund(paymentId: string, amountPaise: number, idempotencyKey: string): Promise<{ refundId: string }>;
@@ -99,6 +101,14 @@ class RazorpayGateway implements PaymentGateway {
       `/payments/${encodeURIComponent(paymentId)}`,
     );
     return { id: p.id, orderId: p.order_id, status: p.status, amountPaise: p.amount };
+  }
+
+  async fetchOrderPayments(orderId: string): Promise<GatewayPayment[]> {
+    const r = await this.call<{ items: { id: string; order_id: string | null; status: GatewayPaymentStatus; amount: number }[] }>(
+      "GET",
+      `/orders/${encodeURIComponent(orderId)}/payments`,
+    );
+    return r.items.map((p) => ({ id: p.id, orderId: p.order_id, status: p.status, amountPaise: p.amount }));
   }
 
   async capture(paymentId: string, amountPaise: number) {

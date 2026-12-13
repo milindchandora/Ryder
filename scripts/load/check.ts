@@ -87,6 +87,7 @@ async function main() {
     keyId: "load",
     createOrder: async () => ({ orderId: "order_load_noop" }),
     fetchPayment: async (id: string) => ({ id, orderId: null, status: "authorized" as const, amountPaise: 1 }),
+    fetchOrderPayments: async () => [],
     capture: async () => {},
     refund: async () => ({ refundId: "rfnd_load_noop" }),
   };

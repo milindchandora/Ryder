@@ -12,6 +12,8 @@ import { eq } from "drizzle-orm";
 import { businessSettings } from "@/server/db/schema";
 import { CARD } from "@/components/styles";
 import { PayButton } from "./pay-button";
+import { bookingDeps } from "@/server/bookings";
+import { checkBookingOrder } from "@/server/payments/reconcile";
 
 export const metadata = { title: "Checkout · RYDER" };
 
@@ -38,6 +40,8 @@ async function Checkout({ params, searchParams }: Props) {
   if (!ctx || ctx.customer.id !== user.id) notFound();
   const b = ctx.booking;
   if (b.status !== "HOLD") redirect(`/bookings/${b.id}`);
+  // Back pressed while Razorpay was redirecting: the payment may be done without us hearing of it. Ask Razorpay.
+  if (await checkBookingOrder(bookingDeps(), b.id, 20_000)) redirect(`/bookings/${b.id}`);
   const payment = await paymentFor(db, b.id);
   const expired = !b.holdExpiresAt || b.holdExpiresAt <= systemClock();
   const [settings] = await db

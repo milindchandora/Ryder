@@ -10,9 +10,11 @@ import { StatusBadge } from "@/components/status-badge";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
 import { loadBookingContext, paymentFor } from "@/server/bookings/core";
-import { formatDuration, formatIstDateTime } from "@/lib/time";
+import { formatDuration, formatIstDateTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
+import { bookingDeps } from "@/server/bookings";
+import { checkBookingOrder } from "@/server/payments/reconcile";
 
 export const metadata = { title: "Booking · RYDER" };
 
@@ -41,8 +43,14 @@ const PAYMENT_NOTE: Record<string, string> = {
 async function Booking({ params }: Props) {
   const { bookingId } = await params;
   const user = await requireUser(`/bookings/${bookingId}`);
-  const ctx = await loadBookingContext(db, bookingId);
+  let ctx = await loadBookingContext(db, bookingId);
   if (!ctx || ctx.customer.id !== user.id) notFound();
+  // Still "waiting for payment", or expired unpaid in the last half hour? The customer may have paid without the
+  // result reaching us (Back pressed while Razorpay redirected): ask Razorpay, so the page tells the truth.
+  const recent = ctx.booking.holdExpiresAt && ctx.booking.holdExpiresAt.getTime() > systemClock().getTime() - 30 * 60_000;
+  if ((ctx.booking.status === "HOLD" || (ctx.booking.status === "EXPIRED" && recent)) && (await checkBookingOrder(bookingDeps(), bookingId))) {
+    ctx = (await loadBookingContext(db, bookingId))!;
+  }
   const b = ctx.booking;
   const payment = await paymentFor(db, b.id);
   const live = ["PENDING_ACCEPTANCE", "CONFIRMED", "ACTIVE"].includes(b.status);

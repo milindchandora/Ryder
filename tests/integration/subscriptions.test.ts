@@ -69,6 +69,9 @@ class FakeGateway implements PaymentGateway {
   async fetchPayment(id: string) {
     return { ...this.payments.get(id)! };
   }
+  async fetchOrderPayments(orderId: string) {
+    return [...this.payments.values()].filter((p) => p.orderId === orderId).map((p) => ({ ...p }));
+  }
   async capture(id: string) {
     this.payments.get(id)!.status = "captured";
   }
@@ -274,6 +277,19 @@ describe("paying", () => {
     expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "captured", 1_00))).toBe("IGNORED");
     expect(await processSubscriptionPayment(deps, gateway.pay(o.orderId, "failed"))).toBe("FAILED");
     expect((await shop()).paidUntil).toBeNull();
+  });
+
+  it("a subscription paid at Razorpay but never reported (Back pressed) is found by the sweeper", async () => {
+    const { findMissedPayments } = await import("@/server/payments/reconcile");
+    setNow("2026-12-20T06:00:00Z");
+    const o = await startSubscriptionPayment(deps, businessId, starter);
+    if (!o.ok) throw new Error(o.error);
+    gateway.pay(o.orderId, "captured");
+    expect(await findMissedPayments(deps)).toBe(0); // too new to ask about
+    t.advance(2 * MIN);
+    expect(await findMissedPayments(deps)).toBe(1);
+    expect((await shop()).paidUntil!.toISOString()).toBe("2027-02-05T18:30:00.000Z");
+    expect(await findMissedPayments(deps)).toBe(0);
   });
 
   it("a booking's payment id is not mistaken for a subscription (and the reverse)", async () => {

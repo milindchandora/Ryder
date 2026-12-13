@@ -59,6 +59,9 @@ class FakeGateway implements PaymentGateway {
   async fetchPayment(id: string) {
     return this.payments.get(id)!;
   }
+  async fetchOrderPayments(orderId: string) {
+    return [...this.payments.values()].filter((p) => p.orderId === orderId);
+  }
   async capture(id: string) {
     if (this.failCapture) throw new Error("capture failed");
     this.payments.get(id)!.status = "captured";
@@ -350,6 +353,44 @@ async function confirmed(startHour: number, endHour: number, who = customerId) {
 }
 
 const setNow = (iso: string) => t.advance(new Date(iso).getTime() - t.clock().getTime());
+
+describe("payments that never reached us (Back pressed while Razorpay redirected)", () => {
+  it("the sweeper asks Razorpay and processes a paid checkout instead of expiring it", async () => {
+    const { bookingId } = await checkoutAndPay(); // paid at Razorpay; our callback and webhook never ran
+    t.advance(30_000);
+    expect((await sweep(deps, sms)).missedPaymentsFound).toBe(0); // too new to ask about yet
+    t.advance(MIN);
+    expect((await sweep(deps, sms)).missedPaymentsFound).toBe(1);
+    expect((await booking(bookingId)).status).toBe("PENDING_ACCEPTANCE");
+    expect((await sweep(deps, sms)).missedPaymentsFound).toBe(0); // asking again changes nothing
+  });
+
+  it("opening the booking asks Razorpay at once; an unpaid checkout stays unpaid", async () => {
+    const { checkBookingOrder } = await import("@/server/payments/reconcile");
+    const c = await startCheckout(deps, { customerId, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) });
+    if (!c.ok) throw new Error(c.error);
+    expect(await checkBookingOrder(deps, c.bookingId)).toBe(false); // nothing paid yet
+    expect((await booking(c.bookingId)).status).toBe("HOLD");
+
+    gateway.pay((await payment(c.bookingId)).razorpayOrderId);
+    expect(await checkBookingOrder(deps, c.bookingId, 20_000)).toBe(false); // the checkout page waits 20 s
+    expect(await checkBookingOrder(deps, c.bookingId)).toBe(true);
+    expect((await booking(c.bookingId)).status).toBe("PENDING_ACCEPTANCE");
+  });
+
+  it("a payment found after the hold ran out and the slot was taken is released, never captured", async () => {
+    const { checkBookingOrder } = await import("@/server/payments/reconcile");
+    const { bookingId } = await checkoutAndPay();
+    t.advance(5 * MIN + 1000);
+    const [other] = await db.insert(users).values({ phone: "+919000000498" }).returning();
+    expect((await startCheckout(deps, { customerId: other.id, vehicleId, start: at(TODAY, 12), end: at(TODAY, 15) })).ok).toBe(true);
+    expect((await booking(bookingId)).status).toBe("EXPIRED"); // the new checkout expired the old hold
+    // The sweeper only looks at holds; opening the booking asks Razorpay and tells the customer.
+    expect(await checkBookingOrder(deps, bookingId)).toBe(true);
+    expect((await payment(bookingId)).status).toBe("RELEASED");
+    expect(gateway.captures).toHaveLength(0);
+  });
+});
 
 describe("pickup and return", () => {
   it("pickup needs 'documents verified' and is allowed from 1 hour before the start", async () => {
