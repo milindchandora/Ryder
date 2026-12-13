@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { FeeBreakdown } from "@/components/fee-breakdown";
+import { formatPaise } from "@/lib/money";
 import { Countdown } from "@/components/countdown";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db";
@@ -59,7 +60,7 @@ async function Checkout({ params, searchParams }: Props) {
         <p className="text-sm text-neutral-600">{formatIstDateTime(b.startAt)} → {formatIstDateTime(b.endAt)} ({formatDuration(b.minutes)})</p>
       </div>
       <div className={`${CARD} p-5`}>
-        <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} deposit={b} />
+        <FeeBreakdown rentPaise={b.rentPaise} reservationFeePaise={b.reservationFeePaise} deposit={b} convenienceFeePaise={b.convenienceFeePaise} />
         {ctx.lateRule && <p className="mt-3 text-xs text-neutral-600">{ctx.lateRule}.</p>}
         <p className="mt-1 text-xs text-neutral-600">Bring your ID and driving licence; the shop checks them at pickup.</p>
       </div>
@@ -87,7 +88,11 @@ async function Checkout({ params, searchParams }: Props) {
             convenienceFeePaise={b.convenienceFeePaise}
             phone={ctx.customer.phone}
             name={ctx.customer.name}
-            description={`Reservation fee: ${ctx.vehicle.brand} ${ctx.vehicle.model} at ${ctx.shop.name}`}
+            description={
+              b.convenienceFeePaise > 0
+                ? `Reservation fee ${formatPaise(b.reservationFeePaise)} + online payment charge ${formatPaise(b.convenienceFeePaise)}: ${ctx.vehicle.brand} ${ctx.vehicle.model} at ${ctx.shop.name}`
+                : `Reservation fee: ${ctx.vehicle.brand} ${ctx.vehicle.model} at ${ctx.shop.name}`
+            }
             holdExpiresAt={b.holdExpiresAt!.toISOString()}
           />
           <p className="text-xs text-neutral-500">

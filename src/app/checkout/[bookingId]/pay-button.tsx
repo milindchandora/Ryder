@@ -122,11 +122,6 @@ export function PayButton(props: {
       <button type="button" onClick={pay} disabled={busy || !ready} className={`${BUTTON.primary} w-full`}>
         {busy ? "Waiting for payment…" : `Pay ${formatPaise(props.amountPaise)} now`}
       </button>
-      {props.convenienceFeePaise > 0 && (
-        <p className="text-center text-xs text-neutral-600">
-          Includes {formatPaise(props.convenienceFeePaise)} online payment charge. Returned in full if the booking doesn&apos;t go ahead.
-        </p>
-      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>
   );

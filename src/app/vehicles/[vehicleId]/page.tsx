@@ -18,6 +18,8 @@ import { photoUrl } from "@/server/integrations/storage";
 import { formatIstDateTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { reserveAction } from "@/app/checkout/actions";
+import { getPlatformSettings } from "@/server/platform/settings";
+import { convenienceFeePaise } from "@/server/domain/pricing/convenience";
 
 export const metadata = { title: "Vehicle · RYDER" };
 
@@ -67,6 +69,8 @@ async function Vehicle({ params, searchParams }: Props) {
         g.hourlyPricePaise === v.hourlyPricePaise &&
         g.dayPricePaise === v.dayPricePaise,
     );
+  // D-63: shown before booking, so the online total is no surprise at checkout. Same rule checkout uses.
+  const charge = offer ? convenienceFeePaise(offer.reservationFeePaise, (await getPlatformSettings(db)).paymentFeeBps) : 0;
   const photos = listing.photos.length ? listing.photos : offer?.photoKey ? [offer.photoKey] : [];
   const here = `/vehicles/${vehicleId}?${ctx.timesQuery}`;
   const title = `${v.brand} ${v.model}`;
@@ -165,10 +169,10 @@ async function Vehicle({ params, searchParams }: Props) {
           </div>
           {offer ? (
             <>
-              <FeeBreakdown rentPaise={offer.rentPaise} reservationFeePaise={offer.reservationFeePaise} deposit={offer} />
+              <FeeBreakdown rentPaise={offer.rentPaise} reservationFeePaise={offer.reservationFeePaise} deposit={offer} convenienceFeePaise={charge} />
               <ActionForm
                 action={reserveAction.bind(null, offer.vehicleIds, start.toISOString(), end.toISOString(), here)}
-                submitLabel={`Reserve — pay ${formatPaise(offer.reservationFeePaise)}*`}
+                submitLabel={charge > 0 ? `Reserve — pay ${formatPaise(offer.reservationFeePaise + charge)}` : `Reserve — pay ${formatPaise(offer.reservationFeePaise)}*`}
                 pendingLabel="Reserving…"
                 className="space-y-3 [&_button[type=submit]]:w-full [&_button[type=submit]]:py-3 [&_button[type=submit]]:text-base"
               >
