@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { BUTTON } from "@/components/styles";
 import { formatPaise } from "@/lib/money";
+import { useFreshOnBack } from "@/components/fresh-on-back";
 import { startBoosterAction } from "@/app/business/subscription-actions";
 import { openSubscriptionCheckout, type SubscriptionOrder } from "./checkout";
 
@@ -29,6 +30,7 @@ export type BoosterProps = {
 
 export function BoosterCard(p: BoosterProps) {
   const router = useRouter();
+  useFreshOnBack();
   const max = p.amountsPaise.length;
   const needed = p.limitNow !== null ? p.active - p.limitNow + 1 : 1;
   const [n, setN] = useState(Math.min(max, Math.max(1, needed)));

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { BUTTON } from "@/components/styles";
 import { formatPaise } from "@/lib/money";
+import { useFreshOnBack } from "@/components/fresh-on-back";
 import { startSubscriptionAction } from "@/app/business/subscription-actions";
 import { MiniGauge, type GaugeTone } from "./gauge";
 import { openSubscriptionCheckout, type SubscriptionOrder as Order } from "./checkout";
@@ -37,6 +38,7 @@ export function PayPlanButton(props: {
   big?: boolean;
 }) {
   const router = useRouter();
+  useFreshOnBack();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);

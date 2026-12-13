@@ -6,6 +6,7 @@ import Script from "next/script";
 import { BUTTON } from "@/components/styles";
 import { inputClass } from "@/components/fields";
 import { formatPaise } from "@/lib/money";
+import { useFreshOnBack } from "@/components/fresh-on-back";
 import { completePaymentAction, saveNameAction } from "../actions";
 
 type RazorpayResult = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
@@ -34,6 +35,7 @@ export function PayButton(props: {
   const [ready, setReady] = useState(false);
   const open = useRef<RazorpayInstance | null>(null);
   const paid = useRef(false);
+  useFreshOnBack();
 
   // When the hold runs out, close Razorpay's window (it has its own, longer timer) and reload the page,
   // which then says the time is up. A payment already sent is still handled safely by the server.
