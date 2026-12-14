@@ -22,7 +22,7 @@
 - `npm run verify:roles http://localhost:3100` — with the app running, checks each role sees only its own area
 
 ## Progress
-- **Phase 1 — Foundation: gate passed 2026-12-07.** Remaining Phase 1 items: CI and Sentry (do when the code is pushed to GitHub).
+- **Phase 1 — Foundation: gate passed 2026-12-07.** CI done 2026-12-14 (`.github/workflows/ci.yml`: typegen, types, lint, all tests on PostgreSQL 19). Remaining: Sentry (needs an account, before Phase 8 staging).
 - **Phase 2 — Shops and vehicles: gate passed 2026-12-08** (57 tests, 26 role checks). Sign-up → admin approval → trial; profile, opening hours, default fee, late-charge text, vehicles with prices/fee/photos, staff. Shop services live in `src/server/shops/`; rules in `src/server/domain/{pricing,shop}/`.
   - Deferred on purpose: plan vehicle limit (Phase 6), suspend shop/vehicle (needs refunds, Phase 4/6), R2 photo storage (before Phase 8).
 - **Phase 3 — Availability engine: gate passed 2026-12-09** (89 tests incl. 20 parallel holds → 1, 29 role checks). `vehicle_occupancy` + exclusion constraint (migration 0003), holds with 5-min expiry, blocks (15-min steps, no buffer), search, calendar with quick block. Code: `src/server/availability/`, rules in `src/server/domain/availability/`, states in `src/server/domain/booking/lifecycle.ts`.

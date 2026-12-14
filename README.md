@@ -1,5 +1,7 @@
 # RYDER
 
+[![CI](https://github.com/milindchandora/Ryder/actions/workflows/ci.yml/badge.svg)](https://github.com/milindchandora/Ryder/actions/workflows/ci.yml)
+
 **Every bike and scooter rental shop near you, in one app.** Compare vehicles and prices across shops, and book any vehicle from any shop by paying only its reservation fee online — the rest is paid at the shop. Each shop sets its own prices and fee. Shop owners get a dashboard for vehicles, prices, availability, staff and bookings; RYDER earns from a monthly shop subscription, not from commission.
 
 Launching first in Vadodara, Gujarat.
