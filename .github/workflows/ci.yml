@@ -1,0 +1,57 @@
+# Runs on every push and pull request: types, lint, and every unit + integration test against a real
+# PostgreSQL 19 (the same version as development). No real keys: payments and SMS are faked in tests, and the
+# login secret is generated for each run.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: ryder
+          POSTGRES_PASSWORD: ryder
+          POSTGRES_DB: ryder
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ryder"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Test settings (throwaway values, nothing secret)
+        run: |
+          {
+            echo "DATABASE_URL=postgres://ryder:ryder@localhost:5432/ryder"
+            echo "TEST_DATABASE_URL=postgres://ryder:ryder@localhost:5432/ryder_test"
+            echo "AUTH_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")"
+            echo "SMS_PROVIDER=console"
+            echo "STORAGE_PROVIDER=local"
+            echo "APP_URL=http://localhost:3000"
+            echo "RAZORPAY_KEY_ID=rzp_test_ci"
+            echo "RAZORPAY_KEY_SECRET=ci-not-a-secret"
+          } > .env.local
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:all
