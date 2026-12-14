@@ -22,6 +22,7 @@
     "load:check": "tsx --conditions=react-server --env-file=.env.local scripts/load/check.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.27.0",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
     "pdfkit": "^0.21.0",

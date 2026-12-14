@@ -2,6 +2,7 @@ import "server-only";
 import { getSmsSender } from "@/server/integrations/sms";
 import { sweep } from "./sweeper";
 import { bookingDeps } from "./index";
+import { reportError } from "@/lib/report-error";
 
 let running = false;
 
@@ -25,6 +26,6 @@ export function startDevSweeper() {
       .then((r) => {
         if (r && Object.values(r).some((n) => n > 0)) console.info("[sweeper]", JSON.stringify(r));
       })
-      .catch((e) => console.error("[sweeper] failed", e));
+      .catch((e) => reportError("Sweeper failed", e));
   }, 30_000);
 }

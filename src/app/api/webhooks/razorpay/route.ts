@@ -6,6 +6,7 @@ import { verifyWebhookSignature } from "@/server/integrations/razorpay";
 import { processPayment } from "@/server/bookings/checkout";
 import { bookingDeps } from "@/server/bookings";
 import { processSubscriptionPayment } from "@/server/subscriptions/payments";
+import { reportError } from "@/lib/report-error";
 
 const Payload = z.object({
   event: z.string(),
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
   } catch (e) {
     // Let Razorpay retry: forget the event so the retry is processed.
     await db.delete(webhookEvents).where(eq(webhookEvents.eventId, eventId));
-    console.error("Razorpay webhook failed", e);
+    reportError("Razorpay webhook failed", e, { event });
     return new Response("Error", { status: 500 });
   }
 }

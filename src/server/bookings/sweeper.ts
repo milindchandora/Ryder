@@ -14,6 +14,7 @@ import { enforceVehicleLimits, warnBoostersEnding } from "@/server/subscriptions
 import { findMissedPayments } from "@/server/payments/reconcile";
 import { captureAndConfirm } from "./checkout";
 import { loadBookingContext, queueSms, shopBookingLink, transition, type BookingDeps } from "./core";
+import { reportError } from "@/lib/report-error";
 
 /** A HOLD stays a HOLD this long after its 5 minutes, in case the payment is still on its way. Its slot is already free. */
 export const HOLD_GRACE_MINUTES = 15;
@@ -240,7 +241,9 @@ export async function deliverSms(deps: Pick<BookingDeps, "db" | "clock">, sms: S
         .update(smsOutbox)
         .set({ lastError: String(e).slice(0, 500), status: failedForGood ? "FAILED" : "PENDING" })
         .where(eq(smsOutbox.id, m.id));
-      console.error(`SMS ${m.template} failed (attempt ${claimed.attempts})`);
+      // Every failure is logged; Sentry hears once, when the SMS is given up on.
+      if (failedForGood) reportError("SMS failed for good", e, { template: m.template, attempts: claimed.attempts });
+      else console.error(`SMS ${m.template} failed (attempt ${claimed.attempts})`);
     }
   }
   return sent;

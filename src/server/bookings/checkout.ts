@@ -26,6 +26,7 @@ import {
   type Outcome,
   type Tx,
 } from "./core";
+import { reportError } from "@/lib/report-error";
 
 function isExclusionViolation(e: unknown): boolean {
   const err = e as { code?: string; cause?: { code?: string } };
@@ -75,7 +76,7 @@ export async function startCheckout(
     await deps.db.insert(payments).values({ bookingId: booking.id, razorpayOrderId: orderId, amountPaise });
     return { ok: true, bookingId: booking.id };
   } catch (e) {
-    console.error("Razorpay order failed", e);
+    reportError("Razorpay order failed", e);
     await deps.db.transaction((tx) =>
       transition(tx, booking.id, "HOLD", "EXPIRED", { now: deps.clock(), reason: "Payment could not be started" }),
     );
@@ -205,7 +206,7 @@ export async function captureAndConfirm(
   try {
     await deps.gateway.capture(p.razorpayPaymentId, p.amountPaise);
   } catch (e) {
-    console.error("Capture failed", e);
+    reportError("Razorpay capture failed", e, { bookingId, from });
     if (from === "HOLD") {
       // AUTO mode: couldn't take the money → don't confirm; Razorpay auto-refunds the authorization.
       const now = deps.clock();

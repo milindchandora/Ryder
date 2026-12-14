@@ -1,6 +1,7 @@
 import { bookingDeps } from "@/server/bookings";
 import { getKeySecret } from "@/server/integrations/razorpay";
 import { handlePaymentReturn } from "@/server/payments/return";
+import { reportError } from "@/lib/report-error";
 
 /** Razorpay Checkout's `callback_url` (redirect mode): success or failure, then back to our page. */
 export async function POST(req: Request) {
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
       signature: field("razorpay_signature"),
     });
   } catch (e) {
-    console.error("Razorpay callback failed", e);
+    reportError("Razorpay callback failed", e);
   }
   // 303: the browser follows with a GET. A relative Location keeps the address the phone used (the dev server
   // sees every request as "localhost", which on a phone would be the phone itself).

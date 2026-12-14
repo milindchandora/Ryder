@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import { networkInterfaces } from "node:os";
 import { securityHeaders } from "./src/lib/security-headers";
 
@@ -41,4 +42,15 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Sentry (error monitoring): uploads source maps at build time on Vercel when SENTRY_AUTH_TOKEN, SENTRY_ORG and
+ * SENTRY_PROJECT are set, so errors show our real code; without them the build just skips the upload.
+ */
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  telemetry: false,
+});

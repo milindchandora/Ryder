@@ -10,6 +10,7 @@ import { SMS } from "@/server/integrations/sms/templates";
 import { coveredUntil, expectedStatus, graceDay, GRACE_DAYS, GRACE_REMINDER_DAYS, lockAt } from "@/server/domain/subscription/stages";
 import { loadBookingContext, queueSms, transition, type BookingDeps, type DbOrTx } from "@/server/bookings/core";
 import { refundCaptured } from "@/server/bookings/checkout";
+import { reportError } from "@/lib/report-error";
 
 export type SubscriptionReport = { movedToGrace: number; locked: number; restored: number; reminders: number; bookingsCancelled: number };
 
@@ -139,7 +140,7 @@ export async function cancelPlatformBookings(deps: BookingDeps): Promise<number>
     try {
       await refundCaptured(deps, id, reason);
     } catch (e) {
-      console.error(`Refund for cancelled booking ${id} failed; will retry`, e);
+      reportError("Refund for a cancelled booking failed; will retry", e, { bookingId: id });
     }
   }
 
@@ -158,7 +159,7 @@ async function retryPlatformRefunds(deps: BookingDeps) {
     try {
       await refundCaptured(deps, id, "Cancelled by RYDER (retry)");
     } catch (e) {
-      console.error(`Refund retry for booking ${id} failed`, e);
+      reportError("Refund retry failed", e, { bookingId: id });
     }
   }
 }

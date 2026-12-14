@@ -10,6 +10,7 @@ import { bookings, payments, subscriptionPayments } from "@/server/db/schema";
 import { processPayment } from "@/server/bookings/checkout";
 import type { BookingDeps } from "@/server/bookings/core";
 import { processSubscriptionPayment } from "@/server/subscriptions/payments";
+import { reportError } from "@/lib/report-error";
 
 const MIN = 60_000;
 /** Ask only about orders at least this old: a payment in progress usually reports itself first. */
@@ -44,7 +45,7 @@ export async function checkBookingOrder(deps: BookingDeps, bookingId: string, mi
     const r = await processPayment(deps, paid.id);
     return r !== "IGNORED" && r !== "FAILED" && r !== "ALREADY_DONE";
   } catch (e) {
-    console.error("Checking a Razorpay order failed", e);
+    reportError("Checking a Razorpay order failed", e);
     return false;
   }
 }
@@ -82,7 +83,7 @@ export async function findMissedPayments(deps: BookingDeps): Promise<number> {
       const paid = await paidAttempt(deps, s.orderId);
       if (paid && (await processSubscriptionPayment(deps, paid.id)) === "PAID") found++;
     } catch (e) {
-      console.error("Checking a Razorpay subscription order failed", e);
+      reportError("Checking a Razorpay subscription order failed", e);
     }
   }
   return found;
