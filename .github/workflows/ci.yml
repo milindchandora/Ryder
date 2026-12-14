@@ -52,6 +52,8 @@ jobs:
             echo "RAZORPAY_KEY_ID=rzp_test_ci"
             echo "RAZORPAY_KEY_SECRET=ci-not-a-secret"
           } > .env.local
+      # Route types (RouteContext, typed links) live in .next/, which a fresh checkout doesn't have.
+      - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:all
