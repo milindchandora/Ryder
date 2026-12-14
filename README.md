@@ -47,6 +47,7 @@ npm run test:all        # 275 tests: unit + integration against a real PostgreSQ
 npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
 npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages
+npm run test:e2e        # real Chrome, app running: search → reserve → checkout → Razorpay; security headers
 ```
 
 ## How the project is organised

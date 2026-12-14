@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { networkInterfaces } from "node:os";
+import { securityHeaders } from "./src/lib/security-headers";
 
 /**
  * Development only: let phones on the same Wi-Fi use the dev server through this computer's local address
@@ -13,6 +14,11 @@ const lanAddresses = Object.values(networkInterfaces())
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: lanAddresses,
+  // Phase 8: CSP and the usual safety headers on every response (see src/lib/security-headers.ts).
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders(process.env.NODE_ENV === "development") }];
+  },
+  poweredByHeader: false,
   cacheComponents: true,
   // The booking PDF reads its fonts from disk at run time; ship them with that route.
   outputFileTracingIncludes: {
