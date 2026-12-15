@@ -5,7 +5,11 @@ import { SearchForm } from "@/components/search-form";
 import { FEE_FOOTNOTE } from "@/components/fee-breakdown";
 import { BUTTON, CARD } from "@/components/styles";
 import { loadSearchContext } from "@/server/listings/search-context";
-import { systemClock } from "@/lib/time";
+import { formatIstTime, systemClock } from "@/lib/time";
+import { formatPaise } from "@/lib/money";
+import { listShops, shopShowcase } from "@/server/listings/shop";
+import { openStatus } from "@/server/domain/shop/closing";
+import { photoUrl } from "@/server/integrations/storage";
 import { eq } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
 import { getCurrentUser, getMemberships, type CurrentUser, type Membership } from "@/server/auth/dal";
@@ -97,22 +101,31 @@ async function WorkHome({ user, memberships }: { user: CurrentUser; memberships:
   );
 }
 
+/** How many shops get a swipe row on the home page; the rest are one tap away on the Shops list (D-70). */
+const HOME_SHOPS = 10;
+/** Models shown in each shop's row. */
+const MODELS_PER_ROW = 8;
+
 async function CustomerHome() {
-  await io(); // the suggested pickup time depends on the current time
-  const ctx = await loadSearchContext(db, systemClock(), {});
-  const kinds = ctx?.types.map((t) => t.name.toLowerCase()) ?? [];
-  const kindsText = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : kinds[0] ?? "vehicles";
+  await io(); // the suggested pickup time and "open now" depend on the current time
+  const now = systemClock();
+  const ctx = await loadSearchContext(db, now, {});
+  const allShops = ctx ? await listShops(db, ctx.city.id) : [];
+  // Open shops first, then the ones with more to choose from; name breaks ties.
+  const shops = allShops
+    .map((s) => ({ ...s, status: openStatus(now, s.hours, s.closedUntil) }))
+    .sort((a, b) => Number(b.status.open) - Number(a.status.open) || b.vehicles - a.vehicles || a.name.localeCompare(b.name))
+    .slice(0, HOME_SHOPS);
+  const showcase = await shopShowcase(db, shops.map((s) => s.id), MODELS_PER_ROW);
+
   return (
-    <div className="space-y-12 sm:space-y-16">
-      <section className="space-y-6">
+    <div className="space-y-10 sm:space-y-14">
+      <section className="space-y-5">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold uppercase tracking-wider text-brand">{ctx ? `Now in ${ctx.city.name}` : "Coming soon"}</p>
-          <h1 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-            Every rental shop near you, in one app
-          </h1>
-          <p className="mt-4 text-base text-neutral-600 sm:text-lg">
-            Compare {kindsText} from local shops side by side, and book any of them by paying only its reservation fee
-            online. Pay the rest at the shop.
+          <h1 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">Every rental shop near you, in one app</h1>
+          <p className="mt-3 text-base text-neutral-600 sm:text-lg">
+            Compare prices from local shops and book any vehicle by paying only its reservation fee online. Pay the rest at the shop.
           </p>
         </div>
         {ctx && (
@@ -121,6 +134,54 @@ async function CustomerHome() {
           </div>
         )}
       </section>
+
+      {shops.length > 0 && (
+        <section className="space-y-6">
+          {shops.map((s) => {
+            const models = showcase.get(s.id) ?? [];
+            return (
+              <div key={s.id}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <Link href={`/shops/${s.id}`} className="min-w-0">
+                    <span className="font-bold">{s.name}</span>{" "}
+                    <span className="text-sm text-neutral-600">
+                      {s.area} · {s.status.open ? `open till ${formatIstTime(s.status.closesAt)}` : "closed now"}
+                    </span>
+                  </Link>
+                  <Link href={`/shops/${s.id}`} className="shrink-0 text-sm font-semibold text-brand">
+                    All {s.vehicles} →
+                  </Link>
+                </div>
+                {/* A row to swipe sideways on phones (D-70). */}
+                <ul className="-mx-4 mt-2 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+                  {models.map((m) => (
+                    <li key={m.vehicleId} className="w-36 shrink-0 snap-start">
+                      <Link href={`/vehicles/${m.vehicleId}`} className={`${CARD} block p-2 transition hover:border-brand`}>
+                        {m.photoKey ? (
+                          // Photos are uploaded already shrunk (D-34).
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={photoUrl(m.photoKey)} alt={`${m.brand} ${m.model}`} className="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
+                        ) : (
+                          <div className="grid aspect-[4/3] w-full place-items-center rounded-lg bg-brand-soft text-xs text-neutral-500">{m.typeName}</div>
+                        )}
+                        <p className="mt-1.5 truncate text-sm font-semibold">{m.model}</p>
+                        <p className="truncate text-xs text-neutral-600">
+                          {m.brand} · {formatPaise(m.hourlyPricePaise)}/h
+                        </p>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {allShops.length > shops.length && (
+            <Link href="/shops" className={`${BUTTON.secondary} w-full`}>
+              See all {allShops.length} shops →
+            </Link>
+          )}
+        </section>
+      )}
 
       <section>
         <h2 className="text-xl font-bold tracking-tight">How it works</h2>

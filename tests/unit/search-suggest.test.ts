@@ -76,5 +76,5 @@ describe("times in the search URL (D-61)", () => {
     expect(parseTimeParam("23:30", -1)).toBe(1410);
     expect(parseTimeParam("10", -1)).toBe(600);
     for (const bad of ["10:15", "24:00", "25", "", "x", "10:3", undefined]) expect(parseTimeParam(bad, -1)).toBe(-1);
-  });
+  }, 20_000); // the first import loads the database schema: slow on a busy machine, not a logic cost
 });

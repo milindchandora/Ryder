@@ -278,3 +278,22 @@ describe("shop page (D-67)", () => {
     expect(await getShopListing(db, businessId)).toBeNull();
   });
 });
+
+describe("home swipe rows (D-70)", () => {
+  it("one card per model, cheapest first, at most perShop; another shop's vehicles stay out", async () => {
+    const { shopShowcase } = await import("@/server/listings/shop");
+    const [v] = await db.select().from(vehicles).where(eq(vehicles.id, vehicleId));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- copy every column except these
+    const { id, createdAt, updatedAt, ...base } = v;
+    await db.insert(vehicles).values([
+      { ...base, registrationNumber: "GJ06AA0002" }, // same model: no second card
+      { ...base, registrationNumber: "GJ06BB0001", brand: "TVS", model: "Jupiter", hourlyPricePaise: 5000 },
+      { ...base, registrationNumber: "GJ06CC0001", brand: "Bajaj", model: "Pulsar", hourlyPricePaise: 9000, dayPricePaise: 90000 },
+    ]);
+    const rows = await shopShowcase(db, [businessId], 8);
+    expect(rows.get(businessId)?.map((m) => m.model)).toEqual(["Jupiter", "Activa", "Pulsar"]);
+    expect((await shopShowcase(db, [businessId], 2)).get(businessId)).toHaveLength(2);
+    expect((await shopShowcase(db, ["00000000-0000-0000-0000-000000000000"], 8)).size).toBe(0);
+    expect((await shopShowcase(db, [], 8)).size).toBe(0);
+  });
+});

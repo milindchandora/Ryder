@@ -64,6 +64,20 @@ test("Shops button → shop page (D-67, D-69): pick a number, reserve it", async
   if (picked) await expect(page.getByText(picked).first()).toBeVisible();
 });
 
+test("home (D-70): a shop's swipe row opens the shop and its vehicles", async ({ page }) => {
+  await page.goto("/");
+  const all = page.getByRole("link", { name: /^All \d+ →$/ }).first();
+  await expect(all).toBeVisible({ timeout: 30_000 });
+  await all.click();
+  await page.waitForURL(/\/shops\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  await expect(page.getByText(/^\d+ of \d+ free$|^None free$/).first()).toBeVisible({ timeout: 30_000 });
+
+  await page.goto("/");
+  await page.locator('ul a[href^="/vehicles/"]').first().click();
+  await page.waitForURL(/\/vehicles\//, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
 test("security headers are sent", async ({ request }) => {
   const res = await request.get("/");
   const h = res.headers();

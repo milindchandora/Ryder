@@ -18,7 +18,7 @@ Launching first in Vadodara, Gujarat.
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · admin console with a sidebar: platform overview, shops by state with plan, vehicle limit and 30-day numbers, every vehicle (correct prices and fees), customers, bookings searchable by number, phone or vehicle · edit and add subscription plans, with rules that never hurt a shop already on one · suspend a shop or vehicle with a reason: upcoming bookings are cancelled and refunded at once · choose whether each shop confirms bookings by hand or automatically |
-| **Customers** | Search every shop for today or tomorrow, on the hour or half hour · identical vehicles of a shop shown as one card ("3 available") · each shop's own page: every model with "N of M free" for your times, pick any free one or a registration number, reserve right there · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
+| **Customers** | Home page with a swipe row of vehicles for each shop · a Shops list · search every shop for today or tomorrow, on the hour or half hour · identical vehicles of a shop shown as one card ("3 available") · each shop's own page: every model with "N of M free" for your times, pick any free one or a registration number, reserve right there · see the full price breakdown · reserve by paying only the vehicle's reservation fee (Razorpay) · 5-minute hold while paying · SMS updates · my bookings with directions |
 | **Everyone** | Phone + OTP login, no passwords |
 
 ## Engineering highlights
@@ -45,7 +45,7 @@ Launching first in Vadodara, Gujarat.
 ## Tests
 
 ```bash
-npm run test:all        # 286 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 287 tests: unit + integration against a real PostgreSQL database
 npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
 npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages

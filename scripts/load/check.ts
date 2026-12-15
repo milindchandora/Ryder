@@ -51,7 +51,7 @@ async function main() {
   const { sql } = await import("drizzle-orm");
   const time = await import("../../src/lib/time");
   const { searchAvailableVehicles } = await import("../../src/server/availability/search");
-  const { getShopListing, listShops } = await import("../../src/server/listings/shop");
+  const { getShopListing, listShops, shopShowcase } = await import("../../src/server/listings/shop");
   const { createHold, listOccupancy } = await import("../../src/server/availability/occupancy");
   const { sweep } = await import("../../src/server/bookings/sweeper");
   const { listShopBookings, listCustomerBookings, countPendingRequests } = await import("../../src/server/bookings/queries");
@@ -85,6 +85,10 @@ async function main() {
     return { listed: listing?.catalog.length ?? 0, free: free.length };
   }, (r) => `${r.free} of ${r.listed} free`);
   await check("Shops list (whole city)", 300, () => listShops(db, city.id), (r) => `${r.length} shops`);
+  await check("Home: shops + swipe rows (10 shops)", 300, async () => {
+    const shops = await listShops(db, city.id);
+    return shopShowcase(db, shops.slice(0, 10).map((s) => s.id), 8);
+  }, (r) => `${[...r.values()].reduce((n, m) => n + m.length, 0)} cards`);
   if (freeVehicle) {
     const vehicleId = freeVehicle;
     await check("Hold (checkout step 1)", 300, async () => createHold({ db, clock: () => new Date() }, { customerId: customer.id, vehicleId, start, end }), (r) => (r.ok ? "held" : `refused: ${r.reason}`), 1);

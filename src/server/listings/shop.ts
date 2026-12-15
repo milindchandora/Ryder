@@ -8,7 +8,7 @@ import type { Db } from "@/server/db";
 import { branches, businessSettings, businesses, cities, openingHours, vehiclePhotos, vehicleTypes, vehicles } from "@/server/db/schema";
 import { directionsUrl } from "@/server/domain/shop/maps";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
-import type { CatalogVehicle } from "@/server/domain/availability/shop-models";
+import { modelKey, type CatalogVehicle } from "@/server/domain/availability/shop-models";
 
 const LISTED_SHOP_STATES = ["TRIAL", "ACTIVE", "GRACE"] as const;
 
@@ -120,4 +120,90 @@ export async function listShops(db: Db, cityId: string) {
       (h): DayHours => ({ weekday: h.weekday as DayHours["weekday"], openMinute: h.openMinute, closeMinute: h.closeMinute }),
     ),
   }));
+}
+
+export type ShowcaseModel = {
+  /** One vehicle of the model: tapping the card opens its page. */
+  vehicleId: string;
+  brand: string;
+  model: string;
+  typeName: string;
+  hourlyPricePaise: number;
+  photoKey: string | null;
+};
+
+/**
+ * The home page's swipe rows (D-70): for each shop, its models (one card per model, as in search, D-43),
+ * cheapest first, at most `perShop`. Two queries for all the shops together (D-58).
+ */
+export async function shopShowcase(db: Db, shopIds: string[], perShop: number): Promise<Map<string, ShowcaseModel[]>> {
+  const out = new Map<string, ShowcaseModel[]>();
+  if (shopIds.length === 0) return out;
+  const rows = await db
+    .select({
+      businessId: vehicles.businessId,
+      vehicleId: vehicles.id,
+      registrationNumber: vehicles.registrationNumber,
+      typeName: vehicleTypes.name,
+      brand: vehicles.brand,
+      model: vehicles.model,
+      hourlyPricePaise: vehicles.hourlyPricePaise,
+      dayPricePaise: vehicles.dayPricePaise,
+      reservationFeePaise: vehicles.reservationFeePaise,
+      depositKind: vehicles.depositKind,
+      securityDepositPaise: vehicles.securityDepositPaise,
+      depositDocument: vehicles.depositDocument,
+    })
+    .from(vehicles)
+    .innerJoin(vehicleTypes, eq(vehicleTypes.id, vehicles.vehicleTypeId))
+    .where(
+      and(
+        sql`${vehicles.businessId} = ANY(${sql.param(shopIds)}::uuid[])`,
+        eq(vehicles.status, "ACTIVE"),
+        eq(vehicleTypes.isEnabled, true),
+      ),
+    )
+    .orderBy(asc(vehicles.hourlyPricePaise), asc(vehicles.brand), asc(vehicles.model));
+
+  const picked: (typeof rows)[number][] = [];
+  for (const [, shopRows] of Map.groupBy(rows, (r) => r.businessId)) {
+    const seen = new Set<string>();
+    for (const r of shopRows) {
+      const key = modelKey(r);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      picked.push(r);
+      if (seen.size >= perShop) break;
+    }
+  }
+  const photoRows = picked.length
+    ? await db
+        .select({ vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
+        .from(vehiclePhotos)
+        .where(sql`${vehiclePhotos.vehicleId} = ANY(${sql.param(rows.map((r) => r.vehicleId))}::uuid[])`)
+        .orderBy(asc(vehiclePhotos.position))
+    : [];
+  // A model's card takes the first photo found among its vehicles.
+  const photoByVehicle = new Map<string, string>();
+  for (const p of photoRows) if (!photoByVehicle.has(p.vehicleId)) photoByVehicle.set(p.vehicleId, p.storageKey);
+  const photoByModel = new Map<string, string>();
+  for (const r of rows) {
+    const k = `${r.businessId}|${modelKey(r)}`;
+    const photo = photoByVehicle.get(r.vehicleId);
+    if (photo && !photoByModel.has(k)) photoByModel.set(k, photo);
+  }
+
+  for (const r of picked) {
+    const list = out.get(r.businessId) ?? [];
+    list.push({
+      vehicleId: r.vehicleId,
+      brand: r.brand,
+      model: r.model,
+      typeName: r.typeName,
+      hourlyPricePaise: r.hourlyPricePaise,
+      photoKey: photoByModel.get(`${r.businessId}|${modelKey(r)}`) ?? null,
+    });
+    out.set(r.businessId, list);
+  }
+  return out;
 }
