@@ -10,7 +10,7 @@ import { formatMinutes, type DayHours } from "@/server/domain/shop/opening-hours
 import { suggestSearchTimes } from "@/server/domain/availability/suggest";
 import { addIstDays, BOOKING_STEP_MIN, istDateMinuteToUtc, istDateOf, isIstDate } from "@/lib/time";
 
-export type SearchInput = { day?: string; from?: string; until?: string; to?: string; type?: string; shop?: string; max?: string; sort?: string };
+export type SearchInput = { day?: string; from?: string; until?: string; to?: string; type?: string; shop?: string; max?: string; sort?: string; show?: string };
 
 /** The longest rental the search form offers: return up to this many days after the pickup day. */
 export const MAX_RETURN_DAYS = 6;

@@ -6,6 +6,10 @@
  * Usage: npm run load:check
  * Creates one hold and lets the sweeper run (that's what is being timed); everything else only reads.
  */
+import { resultsByShop } from "@/server/domain/availability/results-by-shop";
+import { groupIdenticalVehicles } from "@/server/domain/availability/group";
+import { rankShops } from "@/server/domain/shop/location";
+import { openStatus } from "@/server/domain/shop/closing";
 import { execFileSync } from "node:child_process";
 import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -84,6 +88,11 @@ async function main() {
     const free = await searchAvailableVehicles(db, new Date(), { cityId: city.id, start, end, businessId: shop.id });
     return { listed: listing?.catalog.length ?? 0, free: free.length };
   }, (r) => `${r.free} of ${r.listed} free`);
+  await check("Search results by shop (D-72), nearest first", 300, async () => {
+    const [found, shops] = await Promise.all([searchAvailableVehicles(db, new Date(), { cityId: city.id, start, end }), listShops(db, city.id)]);
+    const ranked = rankShops(shops.map((s) => ({ ...s, status: openStatus(new Date(), s.hours, s.closedUntil) })), { lat: 22.307, lng: 73.181 });
+    return resultsByShop(ranked, groupIdenticalVehicles(found), "near");
+  }, (r) => `${r.length} shops with something free`);
   await check("Shops list (whole city)", 300, () => listShops(db, city.id), (r) => `${r.length} shops`);
   await check("Home: shops + swipe rows (10 shops)", 300, async () => {
     const shops = await listShops(db, city.id);

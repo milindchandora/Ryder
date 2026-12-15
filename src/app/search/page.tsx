@@ -9,11 +9,17 @@ import { BUTTON, CARD } from "@/components/styles";
 import { db } from "@/server/db";
 import { summarizeHours } from "@/server/domain/shop/opening-hours";
 import { searchAvailableVehicles } from "@/server/availability/search";
-import { formatDuration, formatIstDateTime, systemClock } from "@/lib/time";
+import { formatDuration, formatIstDateTime, formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { groupIdenticalVehicles } from "@/server/domain/availability/group";
 import { loadSearchContext, type SearchInput } from "@/server/listings/search-context";
 import { photoUrl } from "@/server/integrations/storage";
+import { listShops } from "@/server/listings/shop";
+import { customerLocation } from "@/server/listings/customer-location";
+import { openStatus } from "@/server/domain/shop/closing";
+import { formatDistance, rankShops } from "@/server/domain/shop/location";
+import { resultsByShop, type ResultSort } from "@/server/domain/availability/results-by-shop";
+import { NearMeButton } from "@/components/near-me";
 
 export const metadata = { title: "Find a vehicle · RYDER" };
 
@@ -35,6 +41,11 @@ export default function SearchPage(props: Props) {
   );
 }
 
+/** Shops per page; "Show 10 more shops" adds the next ones (D-72). */
+const SHOPS_PER_PAGE = 10;
+/** Models shown on each shop's card; the rest are on the shop's page. */
+const MODELS_PER_SHOP = 4;
+
 async function Results({ searchParams }: Props) {
   const sp = await searchParams;
   await io(); // results depend on the current time: request-time work, never prerendered
@@ -43,19 +54,28 @@ async function Results({ searchParams }: Props) {
   if (!ctx) return <p>RYDER isn&apos;t live in any city yet.</p>;
   const { start, end } = ctx;
 
-  const found =
-    ctx.searched && end > start
-      ? await searchAvailableVehicles(db, now, { cityId: ctx.city.id, start, end, vehicleTypeId: ctx.type })
-      : [];
-  const shop = ctx.shops.find((s) => s.id === sp.shop)?.id;
+  const [found, listed, here] = await Promise.all([
+    ctx.searched && end > start ? searchAvailableVehicles(db, now, { cityId: ctx.city.id, start, end, vehicleTypeId: ctx.type }) : [],
+    listShops(db, ctx.city.id),
+    customerLocation(),
+  ]);
+  const onlyShop = ctx.shops.find((s) => s.id === sp.shop);
   const maxRupees = BUDGETS.find((b) => String(b) === sp.max);
-  const sort = sp.sort === "high" ? "high" : "low";
+  // Nearest first when the customer shared their location (D-71); otherwise the cheapest shop first.
+  const chosenSort: ResultSort = sp.sort === "low" || !here ? "low" : "near";
   const cards = groupIdenticalVehicles(found)
-    .filter((c) => !shop || c.businessId === shop)
-    .filter((c) => !maxRupees || c.rentPaise <= maxRupees * 100)
-    .sort((a, b) => (sort === "low" ? a.rentPaise - b.rentPaise : b.rentPaise - a.rentPaise));
-  const byShop = Map.groupBy(ctx.allHours, (h) => h.shop);
-  const hours = Math.round((end.getTime() - start.getTime()) / 3_600_000);
+    .filter((c) => !onlyShop || c.businessId === onlyShop.id)
+    .filter((c) => !maxRupees || c.rentPaise <= maxRupees * 100);
+  const ranked = rankShops(listed.map((s) => ({ ...s, status: openStatus(now, s.hours, s.closedUntil) })), here);
+  const groups = resultsByShop(ranked, cards, chosenSort);
+  const shown = Math.min(groups.length, Math.max(SHOPS_PER_PAGE, Math.floor(Number(sp.show) / SHOPS_PER_PAGE) * SHOPS_PER_PAGE || 0));
+  const byShopHours = Map.groupBy(ctx.allHours, (h) => h.shop);
+  const query = (extra: Record<string, string | undefined>) => {
+    const q = new URLSearchParams(ctx.timesQuery);
+    for (const [k, v] of Object.entries({ shop: onlyShop?.id, max: maxRupees ? String(maxRupees) : undefined, sort: sp.sort, ...extra }))
+      if (v) q.set(k, v);
+    return `/search?${q}`;
+  };
 
   return (
     <div className="space-y-6">
@@ -69,28 +89,40 @@ async function Results({ searchParams }: Props) {
           <p className="text-sm text-red-600">The return must be after the pickup.</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="text-lg font-semibold">
-                  {cards.length === 0 ? "Nothing free" : `${cards.length} ${cards.length === 1 ? "choice" : "choices"}`}
-                </p>
-                <p className="text-sm text-neutral-600">
-                  {formatIstDateTime(start)} → {formatIstDateTime(end)} · {hours} h
-                </p>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-lg font-semibold">
+                    {groups.length === 0
+                      ? "Nothing free"
+                      : `${groups.length} ${groups.length === 1 ? "shop has" : "shops have"} a vehicle free`}
+                    {groups.length > shown && <span className="font-normal text-neutral-600"> · showing {shown}</span>}
+                  </p>
+                  <p className="text-sm text-neutral-600">
+                    {formatIstDateTime(start)} → {formatIstDateTime(end)} · {formatDuration(Math.round((end.getTime() - start.getTime()) / 60_000))}
+                  </p>
+                </div>
+                <Filters ctx={ctx} shop={onlyShop?.id} max={maxRupees} sort={chosenSort} canNear={here !== null} />
               </div>
-              <Filters ctx={ctx} shop={shop} max={maxRupees} sort={sort} />
+              <NearMeButton active={here !== null} />
+              {onlyShop && (
+                <p className="text-sm">
+                  Only <span className="font-semibold">{onlyShop.name}</span> ·{" "}
+                  <Link href={query({ shop: "" })} className="font-semibold text-brand">Show all shops</Link>
+                </p>
+              )}
             </div>
 
-            {cards.length === 0 ? (
+            {groups.length === 0 ? (
               <div className={`${CARD} p-5 text-sm text-neutral-600`}>
                 <p>
                   {found.length > 0
-                    ? "Nothing matches these filters. Try another shop or a higher budget."
+                    ? "Nothing matches these filters. Try a higher budget."
                     : "Nothing is free for these times. Pickup and return must both be while the shop is open, the pickup must be today or tomorrow, and each vehicle has a minimum number of hours."}
                 </p>
-                {found.length === 0 && byShop.size > 0 && (
+                {found.length === 0 && byShopHours.size > 0 && (
                   <ul className="mt-3 space-y-1">
-                    {[...byShop].map(([name, h]) => (
+                    {[...byShopHours].map(([name, h]) => (
                       <li key={name}>
                         <span className="font-medium text-neutral-800">{name}</span>: open {summarizeHours(h)}
                         {h[0].closedUntil && h[0].closedUntil > now && ` · not taking bookings until ${formatIstDateTime(h[0].closedUntil)}`}
@@ -101,48 +133,73 @@ async function Results({ searchParams }: Props) {
               </div>
             ) : (
               <>
-                <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {cards.map((c) => (
-                    <li key={c.vehicleIds[0]}>
-                      <Link
-                        href={`/vehicles/${c.vehicleIds[0]}?${ctx.timesQuery}`}
-                        className={`${CARD} group flex h-full flex-col overflow-hidden transition hover:border-brand hover:shadow-md`}
-                      >
-                        <div className="relative aspect-[4/3] bg-neutral-100">
-                          {c.photoKey ? (
-                            // Photos are uploaded already shrunk (D-34); a plain <img> keeps them simple to serve.
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={photoUrl(c.photoKey)} alt={`${c.brand} ${c.model}`} className="size-full object-cover" loading="lazy" />
-                          ) : (
-                            <div className="grid size-full place-items-center text-sm text-neutral-500">No photo yet</div>
-                          )}
-                          {c.vehicleIds.length > 1 && (
-                            <span className="absolute left-3 top-3 rounded-full bg-background/95 px-2.5 py-1 text-xs font-semibold text-green-700 shadow-sm">
-                              {c.vehicleIds.length} available
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-1 flex-col gap-3 p-4">
-                          <div>
-                            <p className="font-semibold leading-tight">{c.brand} {c.model}</p>
-                            <p className="mt-0.5 text-sm text-neutral-600">{c.typeName} · {c.shopName}, {c.area}</p>
-                          </div>
-                          <div className="flex items-baseline justify-between gap-2">
-                            <p>
-                              <span className="text-xl font-bold">{formatPaise(c.rentPaise)}</span>
-                              <span className="text-sm text-neutral-600"> for {formatDuration(c.minutes)}</span>
+                <ul className="grid gap-4 md:grid-cols-2">
+                  {groups.slice(0, shown).map(({ shop, cards: models, free }) => {
+                    const shopHref = `/shops/${shop.id}?${ctx.timesQuery}`;
+                    return (
+                      <li key={shop.id} className={`${CARD} flex flex-col p-4`}>
+                        <Link href={shopHref} className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-bold leading-tight">{shop.name}</p>
+                            <p className="mt-0.5 text-sm text-neutral-600">
+                              {shop.area}
+                              {shop.distanceKm !== null && ` · ${formatDistance(shop.distanceKm)}`}
+                              {" · "}
+                              {shop.status.open ? `open till ${formatIstTime(shop.status.closesAt)}` : "closed now"}
                             </p>
-                            <p className="text-xs text-neutral-500">{formatPaise(c.hourlyPricePaise)}/h</p>
                           </div>
-                          <p className="mt-auto rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">
-                            Reserve now for <span className="font-semibold">{formatPaise(c.reservationFeePaise)}*</span>, the rest at the shop
-                          </p>
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
+                          <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">{free} free</span>
+                        </Link>
+                        <ul className="mt-3 grid grid-cols-2 gap-2">
+                          {models.slice(0, MODELS_PER_SHOP).map((c) => (
+                            <li key={c.vehicleIds[0]}>
+                              <Link
+                                href={`/vehicles/${c.vehicleIds[0]}?${ctx.timesQuery}`}
+                                className="block rounded-xl border border-neutral-200 p-1.5 transition hover:border-brand"
+                              >
+                                <div className="relative">
+                                  {c.photoKey ? (
+                                    // Photos are uploaded already shrunk (D-34).
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={photoUrl(c.photoKey)} alt={`${c.brand} ${c.model}`} className="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
+                                  ) : (
+                                    <div className="grid aspect-[4/3] w-full place-items-center rounded-lg bg-brand-soft text-xs text-neutral-500">{c.typeName}</div>
+                                  )}
+                                  {c.vehicleIds.length > 1 && (
+                                    <span className="absolute left-1.5 top-1.5 rounded-full bg-background/95 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">
+                                      {c.vehicleIds.length} free
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-1.5 truncate px-0.5 text-sm font-semibold">{c.model}</p>
+                                <p className="truncate px-0.5 text-xs text-neutral-600">
+                                  <span className="font-semibold text-foreground">{formatPaise(c.rentPaise)}</span> · {formatPaise(c.hourlyPricePaise)}/h
+                                </p>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                        <Link href={shopHref} className="mt-3 text-center text-sm font-semibold text-brand">
+                          {models.length > MODELS_PER_SHOP ? `See all ${models.length} models →` : "Open the shop →"}
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
-                <p className="text-xs text-neutral-500">{FEE_FOOTNOTE}</p>
+                {groups.length > shown && (
+                  <Link
+                    href={query({ show: String(shown + SHOPS_PER_PAGE) })}
+                    scroll={false}
+                    className="block rounded-xl border border-brand p-3 text-center text-sm font-semibold text-brand hover:bg-brand-soft"
+                  >
+                    Show {Math.min(SHOPS_PER_PAGE, groups.length - shown)} more {groups.length - shown === 1 ? "shop" : "shops"}
+                  </Link>
+                )}
+                <p className="text-xs text-neutral-500">
+                  Prices are the total rent for your times. Reserve any vehicle by paying only its reservation fee* online; the rest is paid at the shop.
+                  <br />
+                  {FEE_FOOTNOTE}
+                </p>
               </>
             )}
           </>
@@ -151,32 +208,26 @@ async function Results({ searchParams }: Props) {
   );
 }
 
-/** Shop, budget and order. A GET form that keeps the chosen times, so it works without JavaScript. */
+/** Budget and order. A GET form that keeps the chosen times (and the shop, if one was chosen), so it works without JavaScript. */
 function Filters({
   ctx,
   shop,
   max,
   sort,
+  canNear,
 }: {
   ctx: NonNullable<Awaited<ReturnType<typeof loadSearchContext>>>;
   shop?: string;
   max?: number;
-  sort: "low" | "high";
+  sort: ResultSort;
+  canNear: boolean;
 }) {
   return (
     <form action="/search" method="get" className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
       {[...ctx.timesQuery].map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      {ctx.shops.length > 1 && (
-        <label className="min-w-0 flex-1 text-xs font-medium text-neutral-600 sm:flex-none">
-          Shop
-          <select name="shop" defaultValue={shop ?? ""} className={`${inputClass} mt-1 py-1.5 text-sm`}>
-            <option value="">All shops</option>
-            {ctx.shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
-      )}
+      {shop && <input type="hidden" name="shop" value={shop} />}
       <label className="min-w-0 flex-1 text-xs font-medium text-neutral-600 sm:flex-none">
         Total rent
         <select name="max" defaultValue={max ? String(max) : ""} className={`${inputClass} mt-1 py-1.5 text-sm`}>
@@ -187,8 +238,8 @@ function Filters({
       <label className="min-w-0 flex-1 text-xs font-medium text-neutral-600 sm:flex-none">
         Order
         <select name="sort" defaultValue={sort} className={`${inputClass} mt-1 py-1.5 text-sm`}>
+          {canNear && <option value="near">Nearest first</option>}
           <option value="low">Lowest price</option>
-          <option value="high">Highest price</option>
         </select>
       </label>
       <button type="submit" className={`${BUTTON.secondary} py-2`}>Apply</button>

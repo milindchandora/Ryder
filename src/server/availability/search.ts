@@ -55,10 +55,30 @@ function anyOf(column: AnyColumn, ids: string[]) {
 }
 
 export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery): Promise<SearchResult[]> {
-  const candidates = await db
+  // Opening hours of the city's shops, read at the same time as the vehicles (D-58).
+  const hoursQuery = db
+    .select({ businessId: openingHours.businessId, weekday: openingHours.weekday, openMinute: openingHours.openMinute, closeMinute: openingHours.closeMinute })
+    .from(openingHours)
+    .innerJoin(branches, eq(branches.businessId, openingHours.businessId))
+    .where(and(eq(branches.cityId, q.cityId), q.businessId ? eq(openingHours.businessId, q.businessId) : undefined));
+  const candidatesQuery = db
     // Only the shop columns used below: reading whole rows for thousands of vehicles was most of the time (scale).
     .select({
-      vehicle: vehicles,
+      // Only what the rules and the results need: whole vehicle rows (descriptions…) were the slowest part (D-58).
+      vehicle: {
+        id: vehicles.id,
+        registrationNumber: vehicles.registrationNumber,
+        brand: vehicles.brand,
+        model: vehicles.model,
+        status: vehicles.status,
+        minDurationHours: vehicles.minDurationHours,
+        hourlyPricePaise: vehicles.hourlyPricePaise,
+        dayPricePaise: vehicles.dayPricePaise,
+        reservationFeePaise: vehicles.reservationFeePaise,
+        securityDepositPaise: vehicles.securityDepositPaise,
+        depositKind: vehicles.depositKind,
+        depositDocument: vehicles.depositDocument,
+      },
       business: { id: businesses.id, name: businesses.name, status: businesses.status, trialEndsAt: businesses.trialEndsAt, paidUntil: businesses.paidUntil },
       settings: {
         bufferMin: businessSettings.bufferMin,
@@ -86,10 +106,9 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
       ),
     )
     .orderBy(asc(vehicles.hourlyPricePaise));
+  const [candidates, hourRows] = await Promise.all([candidatesQuery, hoursQuery]);
   if (candidates.length === 0) return [];
 
-  const shopIds = [...new Set(candidates.map((c) => c.business.id))];
-  const hourRows = await db.select().from(openingHours).where(inArray(openingHours.businessId, shopIds));
   const hoursByShop = new Map<string, DayHours[]>();
   for (const h of hourRows) {
     const list = hoursByShop.get(h.businessId) ?? [];
@@ -97,44 +116,52 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
     hoursByShop.set(h.businessId, list);
   }
 
+  // The rules depend on the shop and on the vehicle's status and minimum only: check each such pair once,
+  // not each of thousands of vehicles (D-58).
+  const verdicts = new Map<string, ReturnType<typeof checkBookingRequest>>();
   const allowed = candidates.flatMap((c) => {
-    const r = checkBookingRequest(now, q.start, q.end, c.vehicle, {
-      status: c.business.status,
-      hours: hoursByShop.get(c.business.id) ?? [],
-      bookingWindowDays: c.settings.bookingWindowDays,
-      lockAt: lockAt(c.business),
-      closedUntil: c.settings.closedUntil,
-    });
+    const key = `${c.business.id}|${c.vehicle.status}|${c.vehicle.minDurationHours}`;
+    let r = verdicts.get(key);
+    if (!r) {
+      r = checkBookingRequest(now, q.start, q.end, c.vehicle, {
+        status: c.business.status,
+        hours: hoursByShop.get(c.business.id) ?? [],
+        bookingWindowDays: c.settings.bookingWindowDays,
+        lockAt: lockAt(c.business),
+        closedUntil: c.settings.closedUntil,
+      });
+      verdicts.set(key, r);
+    }
     return r.ok ? [{ ...c, minutes: r.minutes }] : [];
   });
   if (allowed.length === 0) return [];
 
   // The new booking would occupy [start, end + its shop's buffer). Group by buffer so each vehicle is
-  // checked against exactly the range it would take.
-  const busy = new Set<string>();
+  // checked against exactly the range it would take. Photos are read at the same time (D-58).
   const byBuffer = Map.groupBy(allowed, (c) => c.settings.bufferMin);
-  for (const [bufferMin, group] of byBuffer) {
-    const rows = await db
-      .selectDistinct({ vehicleId: vehicleOccupancy.vehicleId })
-      .from(vehicleOccupancy)
-      .where(
-        and(
-          anyOf(vehicleOccupancy.vehicleId, group.map((c) => c.vehicle.id)),
-          liveOccupancy(now),
-          sql`${vehicleOccupancy.occupiedRange} && ${rangeSql(q.start, occupiedUntil(q.end, bufferMin))}`,
-        ),
-      );
-    for (const r of rows) busy.add(r.vehicleId);
-  }
-
+  const [busyRows, photoRows] = await Promise.all([
+    Promise.all(
+      [...byBuffer].map(([bufferMin, group]) =>
+        db
+          .selectDistinct({ vehicleId: vehicleOccupancy.vehicleId })
+          .from(vehicleOccupancy)
+          .where(
+            and(
+              anyOf(vehicleOccupancy.vehicleId, group.map((c) => c.vehicle.id)),
+              liveOccupancy(now),
+              sql`${vehicleOccupancy.occupiedRange} && ${rangeSql(q.start, occupiedUntil(q.end, bufferMin))}`,
+            ),
+          ),
+      ),
+    ),
+    db
+      .select({ vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
+      .from(vehiclePhotos)
+      .where(anyOf(vehiclePhotos.vehicleId, allowed.map((c) => c.vehicle.id)))
+      .orderBy(asc(vehiclePhotos.position)),
+  ]);
+  const busy = new Set(busyRows.flat().map((r) => r.vehicleId));
   const free = allowed.filter((c) => !busy.has(c.vehicle.id));
-  const photoRows = free.length
-    ? await db
-        .select({ vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
-        .from(vehiclePhotos)
-        .where(anyOf(vehiclePhotos.vehicleId, free.map((c) => c.vehicle.id)))
-        .orderBy(asc(vehiclePhotos.position))
-    : [];
   const firstPhoto = new Map<string, string>();
   for (const p of photoRows) if (!firstPhoto.has(p.vehicleId)) firstPhoto.set(p.vehicleId, p.storageKey);
 

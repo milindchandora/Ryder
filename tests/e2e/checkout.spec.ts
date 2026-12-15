@@ -15,6 +15,9 @@ test("search → vehicle → reserve → checkout opens Razorpay, with nothing b
 
   const day = istDate(1);
   await page.goto(`/search?day=${day}&from=10:00&until=${day}&to=12:00`);
+  // D-72: results come as one card per shop, each linking to its shop page.
+  await expect(page.getByText(/(shop has|shops have) a vehicle free/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('a[href^="/shops/"]').first()).toBeVisible();
   const card = page.locator('a[href^="/vehicles/"]').first();
   await expect(card).toBeVisible();
   await card.click();
