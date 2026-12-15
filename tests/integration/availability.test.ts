@@ -253,3 +253,23 @@ describe("open-for-bookings switch (D-41)", () => {
     expect((await hold(t.clock, new Date(at(TODAY, 13).getTime() + 30 * MIN), new Date(at(TODAY, 15).getTime() + 30 * MIN))).ok).toBe(true);
   });
 });
+
+describe("shop page (D-67)", () => {
+  it("search narrowed to one shop; the shop listing has its vehicles and hides unlisted shops", async () => {
+    const { getShopListing } = await import("@/server/listings/shop");
+    const t = fakeClock(NOW);
+    const range = { cityId, start: at(TOMORROW, 10), end: at(TOMORROW, 14) };
+    expect(await searchAvailableVehicles(db, t.clock(), { ...range, businessId })).toHaveLength(1);
+    expect(await searchAvailableVehicles(db, t.clock(), { ...range, businessId: "00000000-0000-0000-0000-000000000000" })).toHaveLength(0);
+
+    const listing = await getShopListing(db, businessId);
+    expect(listing).toMatchObject({ shop: { name: "Speedy", phone: "+919000000301" }, branch: { area: "Alkapuri" }, city: { id: cityId } });
+    expect(listing?.catalog.map((v) => v.registrationNumber)).toEqual(["GJ06AA0001"]);
+    expect(listing?.hours).toHaveLength(7);
+
+    await db.update(vehicles).set({ status: "INACTIVE" }).where(eq(vehicles.id, vehicleId));
+    expect((await getShopListing(db, businessId))?.catalog).toEqual([]);
+    await db.update(businesses).set({ status: "LOCKED" }).where(eq(businesses.id, businessId));
+    expect(await getShopListing(db, businessId)).toBeNull();
+  });
+});

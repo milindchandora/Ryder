@@ -42,3 +42,18 @@ export function nextOpeningAfter(t: Date, hours: DayHours[]): Date | null {
 export function isClosedNow(closedUntil: Date | null, now: Date): closedUntil is Date {
   return !!closedUntil && now.getTime() < closedUntil.getTime();
 }
+
+export type OpenStatus = { open: true; closesAt: Date } | { open: false; opensAt: Date | null };
+
+/**
+ * The shop page's "Open now · till 21:00" (D-67): open right now and until when, or when it next opens.
+ * A shop that switched "Open for bookings" off (D-41) counts as closed until its next opening after that.
+ */
+export function openStatus(now: Date, hours: DayHours[], closedUntil: Date | null): OpenStatus {
+  if (isClosedNow(closedUntil, now)) return { open: false, opensAt: nextOpeningAfter(closedUntil, hours) };
+  const today = istDateOf(now);
+  const minute = istMinuteOfDay(now);
+  const h = hoursOn(today, hours);
+  if (h && h.openMinute <= minute && minute < h.closeMinute) return { open: true, closesAt: istDateMinuteToUtc(today, h.closeMinute) };
+  return { open: false, opensAt: nextOpeningAfter(now, hours) };
+}

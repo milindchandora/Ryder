@@ -22,7 +22,8 @@ import { latePerQuarterPaise } from "@/server/domain/pricing/late";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 import { liveOccupancy, rangeSql } from "./occupancy";
 
-export type SearchQuery = { cityId: string; start: Date; end: Date; vehicleTypeId?: string };
+/** `businessId` narrows the search to one shop (the shop page, D-67). */
+export type SearchQuery = { cityId: string; start: Date; end: Date; vehicleTypeId?: string; businessId?: string };
 
 export type SearchResult = {
   vehicleId: string;
@@ -81,6 +82,7 @@ export async function searchAvailableVehicles(db: Db, now: Date, q: SearchQuery)
         eq(vehicleTypes.isEnabled, true),
         inArray(businesses.status, ["TRIAL", "ACTIVE", "GRACE"]),
         q.vehicleTypeId ? eq(vehicles.vehicleTypeId, q.vehicleTypeId) : undefined,
+        q.businessId ? eq(vehicles.businessId, q.businessId) : undefined,
       ),
     )
     .orderBy(asc(vehicles.hourlyPricePaise));

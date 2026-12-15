@@ -34,6 +34,34 @@ test("search → vehicle → reserve → checkout opens Razorpay, with nothing b
   expect(blocked).toEqual([]);
 });
 
+test("shop page (D-67): open the shop from a vehicle, pick a number, reserve it", async ({ page, context, baseURL }) => {
+  const token = await testCustomerSession();
+  await context.addCookies([{ name: "ryder_session", value: token, url: baseURL! }]);
+
+  const day = istDate(1);
+  await page.goto(`/search?day=${day}&from=15:00&until=${day}&to=17:00`);
+  await page.locator('a[href^="/vehicles/"]').first().click();
+  await page.waitForURL(/\/vehicles\//, { timeout: 30_000 });
+  await page.getByRole("link", { name: "All vehicles at this shop →" }).click();
+  await page.waitForURL(/\/shops\//, { timeout: 30_000 });
+  await expect(page.getByText(/^\d+ of \d+ free$/).first()).toBeVisible({ timeout: 30_000 });
+
+  // The first model with something free is open; pick a model that offers numbers, else reserve the open one.
+  const open = page.locator("details[open]").first();
+  const numbers = open.locator('input[name="vehicle"]:not([value="any"])');
+  let picked: string | null = null;
+  if ((await numbers.count()) > 0) {
+    const chip = open.locator('label:has(input[name="vehicle"]:not([value="any"]))').first();
+    picked = (await chip.innerText()).trim();
+    await chip.click();
+    await expect(numbers.first()).toBeChecked();
+  }
+  await open.getByRole("button", { name: /^Reserve — pay ₹/ }).click();
+  await page.waitForURL(/\/checkout\//, { timeout: 30_000 });
+  await expect(page.getByText("We're holding this vehicle for you")).toBeVisible();
+  if (picked) await expect(page.getByText(picked).first()).toBeVisible();
+});
+
 test("security headers are sent", async ({ request }) => {
   const res = await request.get("/");
   const h = res.headers();

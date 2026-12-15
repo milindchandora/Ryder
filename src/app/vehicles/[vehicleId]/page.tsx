@@ -141,6 +141,9 @@ async function Vehicle({ params, searchParams }: Props) {
             >
               Get directions ↗
             </a>
+            <Link href={`/shops/${listing.shop.id}?${ctx.timesQuery}`} className="ml-2 inline-flex items-center rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium hover:bg-neutral-50">
+              All vehicles at this shop →
+            </Link>
             {listing.shop.description && <p className="mt-3 text-sm text-neutral-600">{listing.shop.description}</p>}
             <h3 className="mt-4 text-sm font-semibold">Opening hours</h3>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
