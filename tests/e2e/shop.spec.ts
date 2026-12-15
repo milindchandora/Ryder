@@ -31,10 +31,14 @@ test("shop: another vehicle for a waiting customer, hand over, take back", async
   // D-64: give another vehicle (the first one offered), then the page shows the new number.
   const before = await page.locator("h2, h3").filter({ hasText: "·" }).first().innerText();
   await page.getByText(/Booked vehicle not available\?/).click();
-  const firstOption = page.locator('input[name="vehicle"]').first();
+  const firstOption = page.locator('input[name="pick"]').first();
   await expect(firstOption).toBeVisible();
-  await page.getByLabel(/customer agreed/).check(); // in case the first one costs more
-  await page.getByRole("button", { name: "Give this vehicle instead" }).click();
+  await page.getByRole("button", { name: "Next: confirm with the customer" }).click();
+  // D-73: both must agree; without the ticks the browser won't send it.
+  await expect(page.getByText("Give this vehicle instead?")).toBeVisible();
+  await page.getByLabel("I agree to give this vehicle to the customer.").check();
+  await page.getByLabel("The customer agreed to this vehicle and the new rent.").check();
+  await page.getByRole("button", { name: "Yes, we both agree — give this vehicle" }).click();
   await expect(page.getByText("Vehicle changed. The customer has been sent the new details.")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("h2, h3").filter({ hasText: "·" }).first()).not.toHaveText(before);
   expect(vehicleId).toBeTruthy();

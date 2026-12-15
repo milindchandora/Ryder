@@ -9,7 +9,8 @@ import { db } from "@/server/db";
 import { loadBookingContext } from "@/server/bookings/core";
 import { lateChargeNow, waitDiscountFor, PICKUP_EARLY_MINUTES } from "@/server/bookings/shop-actions";
 import { vehicleStillOut } from "@/server/bookings/queries";
-import { swapOptions } from "@/server/bookings/swap";
+import { swapChoices } from "@/server/bookings/swap";
+import { SwapPicker } from "@/components/swap-picker";
 import { nextRightAfter } from "@/server/bookings/back-to-back";
 import { BOOKING_STATUS_LABEL } from "@/server/domain/booking/labels";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
@@ -39,7 +40,7 @@ async function BookingDetail({ params }: Props) {
   const discount = b.status === "CONFIRMED" ? await waitDiscountFor(db, b) : null;
   const stillOut = b.status === "CONFIRMED" ? await vehicleStillOut(db, b.vehicleId, b.startAt) : null;
   const nextUp = b.status === "CONFIRMED" || b.status === "ACTIVE" ? await nextRightAfter(db, b) : null;
-  const swaps = b.status === "CONFIRMED" ? await swapOptions(db, businessId, b.id, now) : [];
+  const swaps = b.status === "CONFIRMED" ? await swapChoices(db, businessId, b.id, now) : null;
   const lateNow = b.status === "ACTIVE" ? lateChargeNow(b, now) : 0;
   const balanceDue = b.balancePaise - (b.status === "CONFIRMED" ? (discount?.paise ?? 0) : b.waitDiscountPaise);
 
@@ -115,43 +116,48 @@ async function BookingDetail({ params }: Props) {
             <summary className="cursor-pointer text-sm text-neutral-700">
               {stillOut ? "The booked vehicle isn't back. Give the customer another one that's free now." : "Booked vehicle not available? Give the customer another one."}
             </summary>
-            {swaps.length === 0 ? (
-              <p className="mt-3 text-sm text-neutral-600">No other vehicle is free for the rest of this booking.</p>
+            {swaps && swaps.closed ? (
+              <p className="mt-3 text-sm text-neutral-600">{swaps.closed}</p>
             ) : (
-              <ActionForm
-                action={swapVehicleAction.bind(null, businessId, b.id)}
-                submitLabel="Give this vehicle instead"
-                pendingLabel="Changing…"
-                className="mt-3 space-y-3"
-              >
-                <fieldset className="space-y-2">
-                  {swaps.map((o, i) => (
-                    <label key={o.vehicleId} className="flex items-start gap-2 rounded-lg border border-neutral-200 p-2 text-sm">
-                      <input type="radio" name="vehicle" value={o.vehicleId} defaultChecked={i === 0} className="mt-1" />
-                      <span>
-                        <span className="font-medium">{o.brand} {o.model}</span> · <span className="font-mono">{o.registrationNumber}</span>
-                        <br />
-                        <span className="text-neutral-600">
-                          Rent {formatPaise(o.rentPaise)} ·{" "}
-                          {o.differencePaise === 0
-                            ? "same rent, nothing extra"
-                            : o.differencePaise > 0
-                              ? `customer pays ${formatPaise(o.differencePaise)} more at the shop`
-                              : `customer pays ${formatPaise(-o.differencePaise)} less at the shop`}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" name="agreed" className="mt-0.5" />
-                  <span>The customer agreed to the new rent (needed only when it costs more).</span>
-                </label>
-                <p className="text-xs text-neutral-500">
-                  Same booked times. The reservation fee already paid stays the same; the balance changes with the new rent.
-                  The late return rule now uses this vehicle&apos;s hourly price. The customer gets an SMS with the new details.
-                </p>
-              </ActionForm>
+              <>
+                {swaps && swaps.options.length > 0 ? (
+                  <SwapPicker
+                    action={swapVehicleAction.bind(null, businessId, b.id)}
+                    current={{ title: `${ctx.vehicle.brand} ${ctx.vehicle.model} · ${ctx.vehicle.registrationNumber}`, rentText: formatPaise(b.rentPaise) }}
+                    choices={swaps.options.map((o) => {
+                      const difference =
+                        o.differencePaise === 0
+                          ? "same rent, nothing extra"
+                          : o.differencePaise > 0
+                            ? `customer pays ${formatPaise(o.differencePaise)} more at the shop`
+                            : `customer pays ${formatPaise(-o.differencePaise)} less at the shop`;
+                      return {
+                        vehicleId: o.vehicleId,
+                        title: `${o.brand} ${o.model}`,
+                        registrationNumber: o.registrationNumber,
+                        summary: `Rent ${formatPaise(o.rentPaise)} · ${difference}`,
+                        rentText: formatPaise(o.rentPaise),
+                        differenceText: difference,
+                        balanceText: `${formatPaise(o.rentPaise - b.reservationFeePaise)} balance (rent − ${formatPaise(b.reservationFeePaise)} reservation fee paid)`,
+                      };
+                    })}
+                  />
+                ) : (
+                  <p className="mt-3 text-sm text-neutral-600">No other vehicle is free for the rest of this booking.</p>
+                )}
+                {swaps && swaps.notOffered.length > 0 && (
+                  <div className="mt-3 text-sm">
+                    <p className="font-medium text-neutral-700">Not free for this booking</p>
+                    <ul className="mt-1 space-y-0.5 text-neutral-600">
+                      {swaps.notOffered.map((v) => (
+                        <li key={v.vehicleId}>
+                          {v.brand} {v.model} · <span className="font-mono">{v.registrationNumber}</span>: {v.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
             )}
           </details>
         </Card>

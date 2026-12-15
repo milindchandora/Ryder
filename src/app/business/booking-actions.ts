@@ -47,6 +47,7 @@ export async function returnAction(businessId: string, bookingId: string, _prev:
 export async function swapVehicleAction(businessId: string, bookingId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const vehicleId = fd.get("vehicle");
   if (typeof vehicleId !== "string" || !vehicleId) return { error: "Pick the vehicle to give instead." };
-  const customerAgreed = fd.get("agreed") === "on";
-  return run(businessId, (u) => swapVehicle(bookingDeps(), businessId, bookingId, u, { vehicleId, customerAgreed }), "Vehicle changed. The customer has been sent the new details.");
+  const customerAgreed = fd.get("customerAgreed") === "on";
+  const staffAgreed = fd.get("staffAgreed") === "on";
+  return run(businessId, (u) => swapVehicle(bookingDeps(), businessId, bookingId, u, { vehicleId, customerAgreed, staffAgreed }), "Vehicle changed. The customer has been sent the new details.");
 }

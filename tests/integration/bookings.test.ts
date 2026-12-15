@@ -651,21 +651,34 @@ describe("give another vehicle (D-64)", () => {
       [twin, 24000, 0],
       [dear, 32000, 8000],
     ]);
+    // D-73: every other vehicle is listed with the reason it can't be given.
+    const { swapChoices } = await import("@/server/bookings/swap");
+    const choices = await swapChoices(db, businessId, next, t.clock());
+    expect(choices.closed).toBeNull();
+    expect(choices.notOffered.map((v) => [v.registrationNumber, v.reason])).toEqual([
+      ["GJ06AA0203", "its rent for this booking would be less than the reservation fee already paid"],
+      ["GJ06AA0204", expect.stringMatching(/^booked .*17:00–18:00, plus the 30-minute gap$/)],
+    ]);
+    // Once the booking's time is over, nothing is offered and the page says why.
+    setNow("2026-12-09T15:00:00Z");
+    expect(await swapChoices(db, businessId, next, t.clock())).toMatchObject({ closed: expect.stringMatching(/time is over/), options: [] });
   });
 
-  it("a dearer vehicle needs the customer's agreement; then the booking, its time and the SMS move to it", async () => {
+  it("every change needs both the staff's and the customer's agreement; then the booking, its time and the SMS move to it", async () => {
     const dear = await addVehicle("GJ06AA0202", "80", "600");
     const { first, next } = await waiting();
     const { swapVehicle } = await import("@/server/bookings/swap");
-    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: false })).toMatchObject({ ok: false });
-    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: true })).toEqual({ ok: true });
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: false, staffAgreed: true })).toMatchObject({ ok: false });
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: true, staffAgreed: false })).toMatchObject({ ok: false });
+    expect((await booking(next)).vehicleId).toBe(vehicleId);
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: dear, customerAgreed: true, staffAgreed: true })).toEqual({ ok: true });
     const b = await booking(next);
     expect(b).toMatchObject({ vehicleId: dear, status: "CONFIRMED", rentPaise: 32000, reservationFeePaise: 10000, balancePaise: 22000, hourlyPricePaise: 8000, securityDepositPaise: 200000 });
     const [occ] = await db.select().from(vehicleOccupancy).where(eq(vehicleOccupancy.bookingId, next));
     expect(occ.vehicleId).toBe(dear);
     expect(await outbox(next)).toContain("customerVehicleChanged");
     const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, next));
-    expect(events.some((e) => e.reason?.startsWith("Vehicle changed") && e.actorUserId === ownerId)).toBe(true);
+    expect(events.some((e) => e.reason?.startsWith("Vehicle changed") && e.reason.endsWith("staff and customer agreed") && e.actorUserId === ownerId)).toBe(true);
     // The late customer still pays their late charge; the swapped customer's pickup and return work as usual.
     setNow("2026-12-09T10:40:00Z");
     expect(await markReturn(deps, businessId, first, ownerId, {})).toEqual({ ok: true });
@@ -683,12 +696,12 @@ describe("give another vehicle (D-64)", () => {
     const { swapVehicle } = await import("@/server/bookings/swap");
     const [other] = await db.insert(users).values({ phone: "+919000000406" }).returning();
     await createHold({ db, clock: t.clock }, { customerId: other.id, vehicleId: other2, start: istDateMinuteToUtc(TODAY, 18 * 60), end: istDateMinuteToUtc(TODAY, 19 * 60) });
-    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: other2, customerAgreed: false })).toEqual({
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: other2, customerAgreed: true, staffAgreed: true })).toEqual({
       ok: false,
       error: "That vehicle was just booked for this time. Pick another.",
     });
     expect((await booking(next)).vehicleId).toBe(vehicleId);
-    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: twin, customerAgreed: false })).toEqual({ ok: true });
+    expect(await swapVehicle(deps, businessId, next, ownerId, { vehicleId: twin, customerAgreed: true, staffAgreed: true })).toEqual({ ok: true });
     expect(await booking(next)).toMatchObject({ vehicleId: twin, rentPaise: 24000, balancePaise: 14000 });
   });
 
@@ -696,8 +709,8 @@ describe("give another vehicle (D-64)", () => {
     const twin = await addVehicle("GJ06AA0201", "60", "500");
     const { first, next } = await waiting();
     const { swapVehicle } = await import("@/server/bookings/swap");
-    expect(await swapVehicle(deps, "00000000-0000-0000-0000-000000000000", next, ownerId, { vehicleId: twin, customerAgreed: true })).toMatchObject({ ok: false });
-    expect(await swapVehicle(deps, businessId, first, ownerId, { vehicleId: twin, customerAgreed: true })).toMatchObject({ ok: false }); // already out
+    expect(await swapVehicle(deps, "00000000-0000-0000-0000-000000000000", next, ownerId, { vehicleId: twin, customerAgreed: true, staffAgreed: true })).toMatchObject({ ok: false });
+    expect(await swapVehicle(deps, businessId, first, ownerId, { vehicleId: twin, customerAgreed: true, staffAgreed: true })).toMatchObject({ ok: false }); // already out
   });
 });
 
