@@ -255,7 +255,7 @@ describe("open-for-bookings switch (D-41)", () => {
 });
 
 describe("shop page (D-67)", () => {
-  it("search narrowed to one shop; the shop listing has its vehicles and hides unlisted shops", async () => {
+  it("search narrowed to one shop; the shop listing and the Shops list (D-69) show only bookable shops and vehicles", async () => {
     const { getShopListing } = await import("@/server/listings/shop");
     const t = fakeClock(NOW);
     const range = { cityId, start: at(TOMORROW, 10), end: at(TOMORROW, 14) };
@@ -267,8 +267,13 @@ describe("shop page (D-67)", () => {
     expect(listing?.catalog.map((v) => v.registrationNumber)).toEqual(["GJ06AA0001"]);
     expect(listing?.hours).toHaveLength(7);
 
+    const { listShops } = await import("@/server/listings/shop");
+    expect(await listShops(db, cityId)).toMatchObject([{ id: businessId, name: "Speedy", area: "Alkapuri", vehicles: 1, fromHourlyPaise: 6000 }]);
+    expect((await listShops(db, cityId))[0].hours).toHaveLength(7);
+
     await db.update(vehicles).set({ status: "INACTIVE" }).where(eq(vehicles.id, vehicleId));
     expect((await getShopListing(db, businessId))?.catalog).toEqual([]);
+    expect(await listShops(db, cityId)).toEqual([]); // nothing to book there: left out of the Shops list
     await db.update(businesses).set({ status: "LOCKED" }).where(eq(businesses.id, businessId));
     expect(await getShopListing(db, businessId)).toBeNull();
   });

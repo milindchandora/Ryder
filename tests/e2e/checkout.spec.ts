@@ -34,16 +34,18 @@ test("search → vehicle → reserve → checkout opens Razorpay, with nothing b
   expect(blocked).toEqual([]);
 });
 
-test("shop page (D-67): open the shop from a vehicle, pick a number, reserve it", async ({ page, context, baseURL }) => {
+test("Shops button → shop page (D-67, D-69): pick a number, reserve it", async ({ page, context, baseURL }) => {
   const token = await testCustomerSession();
   await context.addCookies([{ name: "ryder_session", value: token, url: baseURL! }]);
 
   const day = istDate(1);
+  // D-69: the Shops button in the header lists every shop; each opens its page.
   await page.goto(`/search?day=${day}&from=15:00&until=${day}&to=17:00`);
-  await page.locator('a[href^="/vehicles/"]').first().click();
-  await page.waitForURL(/\/vehicles\//, { timeout: 30_000 });
-  await page.getByRole("link", { name: "All vehicles at this shop →" }).click();
-  await page.waitForURL(/\/shops\//, { timeout: 30_000 });
+  await page.getByRole("link", { name: "Shops", exact: true }).click();
+  await page.waitForURL(/\/shops(\?|$)/, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /^Shops in / })).toBeVisible({ timeout: 30_000 });
+  await page.locator('a[href^="/shops/"]').first().click();
+  await page.waitForURL(/\/shops\/[0-9a-f-]{36}/, { timeout: 30_000 });
   await expect(page.getByText(/^\d+ of \d+ free$/).first()).toBeVisible({ timeout: 30_000 });
 
   // The first model with something free is open; pick a model that offers numbers, else reserve the open one.

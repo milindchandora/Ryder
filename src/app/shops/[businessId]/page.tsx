@@ -13,7 +13,6 @@ import { shopModels, type ShopModel } from "@/server/domain/availability/shop-mo
 import { openStatus } from "@/server/domain/shop/closing";
 import { summarizeHours } from "@/server/domain/shop/opening-hours";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
-import { describeLateCharge } from "@/server/domain/pricing/late";
 import { convenienceFeePaise } from "@/server/domain/pricing/convenience";
 import { getPlatformSettings } from "@/server/platform/settings";
 import { getShopListing } from "@/server/listings/shop";
@@ -64,7 +63,7 @@ async function Shop({ params, searchParams }: Props) {
 
   return (
     <div className="space-y-4">
-      <Link href={`/search?${ctx.timesQuery}`} className="inline-block text-sm font-medium text-brand">
+      <Link href={`/shops?${ctx.timesQuery}`} className="inline-block text-sm font-medium text-brand">
         ← All shops
       </Link>
 
@@ -128,9 +127,6 @@ async function Shop({ params, searchParams }: Props) {
                   open={m.key === firstFree}
                   photoKey={(m.offer?.photoKey ?? listing.firstPhoto.get(m.sample.vehicleId)) || null}
                   chargePaise={convenienceFeePaise(m.sample.reservationFeePaise, bps)}
-                  lateRule={
-                    listing.settings.lateChargeEnabled ? describeLateCharge(m.sample.hourlyPricePaise, listing.settings.lateChargePercent) : null
-                  }
                   start={start}
                   end={end}
                   here={here}
@@ -153,7 +149,7 @@ async function Shop({ params, searchParams }: Props) {
         <p>Bring your ID and driving licence; the shop checks them at pickup.</p>
         <p>The rest of the rent and any deposit are paid at the shop.</p>
         {bps > 0 && <p>{PAYMENT_CHARGE_NOTE}</p>}
-        {listing.settings.lateChargeEnabled && <p>Returning late costs extra; each vehicle shows its own late charge.</p>}
+        {listing.settings.lateChargeEnabled && <p>Returning late costs extra; each vehicle&apos;s details show its late charge.</p>}
         <p className="text-neutral-600">
           {listing.branch.address}, {listing.branch.area}
         </p>
@@ -182,7 +178,6 @@ function ModelCard({
   open,
   photoKey,
   chargePaise,
-  lateRule,
   start,
   end,
   here,
@@ -192,7 +187,6 @@ function ModelCard({
   open: boolean;
   photoKey: string | null;
   chargePaise: number;
-  lateRule: string | null;
   start: Date;
   end: Date;
   here: string;
@@ -253,15 +247,10 @@ function ModelCard({
       </summary>
 
       <div className="mt-3 space-y-3 border-t border-neutral-200 pt-3 text-sm">
-        <p className="text-neutral-700">
-          {formatPaise(o.hourlyPricePaise)}/h · {formatPaise(o.dayPricePaise)}/24 h · deposit {describeDeposit(o)} · minimum {o.minDurationHours} h
-        </p>
+        {/* D-69: only what's needed to choose; prices per 24 h, minimum, late rule and photos are on the vehicle's page. */}
         <p>
-          {formatDuration(o.minutes)} rent <span className="font-bold">{formatPaise(o.rentPaise)}</span> · reservation fee{" "}
-          <span className="font-bold">{formatPaise(o.reservationFeePaise)}*</span> · balance at the shop{" "}
-          <span className="font-bold">{formatPaise(o.rentPaise - o.reservationFeePaise)}</span>
+          {formatDuration(o.minutes)} rent <span className="font-bold">{formatPaise(o.rentPaise)}</span> · deposit {describeDeposit(o)}
         </p>
-        {lateRule && <p className="text-neutral-600">{lateRule}.</p>}
 
         <ActionForm
           action={reserveAction.bind(null, o.vehicleIds, start.toISOString(), end.toISOString(), here)}
@@ -298,12 +287,11 @@ function ModelCard({
         </ActionForm>
         {chargePaise > 0 && (
           <p className="text-xs text-neutral-500">
-            {formatPaise(o.reservationFeePaise)}* reservation fee + {formatPaise(chargePaise)} online payment charge, which only covers the
-            payment company&apos;s fee (see Good to know).
+            {formatPaise(o.reservationFeePaise)}* reservation fee + {formatPaise(chargePaise)} online payment charge (see Good to know).
           </p>
         )}
         <Link href={`/vehicles/${o.vehicleIds[0]}?${timesQuery}`} className="inline-block text-sm font-medium text-brand">
-          Photos and details →
+          More details and photos →
         </Link>
       </div>
     </details>

@@ -3,7 +3,7 @@
  * Only shops customers can book (§8.5) and their ACTIVE vehicles. Availability is NOT decided here: the page
  * asks the search for the chosen times, so the answer is always fresh (D-29).
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, min, sql } from "drizzle-orm";
 import type { Db } from "@/server/db";
 import { branches, businessSettings, businesses, cities, openingHours, vehiclePhotos, vehicleTypes, vehicles } from "@/server/db/schema";
 import { directionsUrl } from "@/server/domain/shop/maps";
@@ -81,4 +81,43 @@ export async function getShopListing(db: Db, businessId: string) {
     firstPhoto,
     directions: directionsUrl({ ...row.branch, city: row.city.name }),
   };
+}
+
+/**
+ * Every shop customers can book in a city, for the Shops list (D-69): name, area, opening hours, the
+ * "Open for bookings" switch, how many vehicles it lists and its lowest hourly price. Two queries, whatever
+ * the number of shops (D-58). Shops with no listed vehicle are left out: there is nothing to book there.
+ */
+export async function listShops(db: Db, cityId: string) {
+  const rows = await db
+    .select({
+      id: businesses.id,
+      name: businesses.name,
+      area: branches.area,
+      closedUntil: businessSettings.closedUntil,
+      vehicles: count(vehicles.id),
+      fromHourlyPaise: min(vehicles.hourlyPricePaise),
+    })
+    .from(businesses)
+    .innerJoin(businessSettings, eq(businessSettings.businessId, businesses.id))
+    .innerJoin(branches, eq(branches.businessId, businesses.id))
+    .innerJoin(vehicles, and(eq(vehicles.businessId, businesses.id), eq(vehicles.status, "ACTIVE")))
+    .innerJoin(vehicleTypes, and(eq(vehicleTypes.id, vehicles.vehicleTypeId), eq(vehicleTypes.isEnabled, true)))
+    .where(and(eq(branches.cityId, cityId), inArray(businesses.status, [...LISTED_SHOP_STATES])))
+    .groupBy(businesses.id, businesses.name, branches.area, businessSettings.closedUntil)
+    .orderBy(asc(businesses.name));
+  if (rows.length === 0) return [];
+
+  const hourRows = await db
+    .select()
+    .from(openingHours)
+    .where(sql`${openingHours.businessId} = ANY(${sql.param(rows.map((r) => r.id))}::uuid[])`);
+  const hours = Map.groupBy(hourRows, (h) => h.businessId);
+  return rows.map((r) => ({
+    ...r,
+    fromHourlyPaise: Number(r.fromHourlyPaise),
+    hours: (hours.get(r.id) ?? []).map(
+      (h): DayHours => ({ weekday: h.weekday as DayHours["weekday"], openMinute: h.openMinute, closeMinute: h.closeMinute }),
+    ),
+  }));
 }
