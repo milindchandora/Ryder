@@ -14,6 +14,7 @@ import { DEPOSIT_KINDS } from "@/server/domain/pricing/deposit";
 import {
   boolean,
   check,
+  doublePrecision,
   customType,
   index,
   integer,
@@ -233,9 +234,18 @@ export const branches = pgTable(
     area: text("area").notNull(),
     /** Owner's Google Maps "Share" link (D-36). Optional: directions fall back to the address. */
     mapsUrl: text("maps_url"),
+    /** Shop position (D-71), set by the owner; both or neither. Used to sort shops nearest first for customers. */
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     createdAt: createdAt(),
   },
-  (t) => [index("branches_business_idx").on(t.businessId)],
+  (t) => [
+    index("branches_business_idx").on(t.businessId),
+    check(
+      "branches_location_valid",
+      sql`(${t.latitude} IS NULL) = (${t.longitude} IS NULL) AND (${t.latitude} IS NULL OR (${t.latitude} BETWEEN -90 AND 90 AND ${t.longitude} BETWEEN -180 AND 180))`,
+    ),
+  ],
 );
 
 /** Opening hours per weekday, minutes after IST midnight (D-13). No row = closed that day. */

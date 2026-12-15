@@ -57,6 +57,8 @@ function profileFromForm(fd: FormData) {
     area: str(fd, "area"),
     mapsUrl: str(fd, "mapsUrl"),
     description: str(fd, "description"),
+    latitude: str(fd, "latitude"),
+    longitude: str(fd, "longitude"),
   };
 }
 

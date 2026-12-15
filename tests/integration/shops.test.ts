@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { businesses, businessSettings, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
+import { branches, businesses, businessSettings, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
 import { authorizeShopAction } from "@/server/shops/access";
-import { approveShop, registerShop, rejectShop, setLateCharge, type SignupInput } from "@/server/shops/shops";
+import { approveShop, registerShop, rejectShop, setLateCharge, updateProfile, type SignupInput } from "@/server/shops/shops";
 import { copyVehiclePhotos, createVehicle, createVehicles, getVehicle, sameModelVehicles, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
 import type { PhotoStorage } from "@/server/integrations/storage";
 import { addStaff, removeStaff } from "@/server/shops/staff";
@@ -101,6 +101,35 @@ describe("shop sign-up and approval (Phase 2 gate)", () => {
     expect((await registerShop(db, owner.id, signup({ hours: [{ weekday: 1, closed: false, open: "21:00", close: "08:00" }] }))).ok).toBe(false);
     expect((await registerShop(db, owner.id, signup())).ok).toBe(true);
     expect(await registerShop(db, owner.id, signup())).toEqual({ ok: false, error: "This number is already linked to a shop." });
+  });
+});
+
+describe("shop location (D-71)", () => {
+  const at = async (businessId: string) => {
+    const [b] = await db.select({ lat: branches.latitude, lng: branches.longitude }).from(branches).where(eq(branches.businessId, businessId));
+    return b;
+  };
+
+  it("saves the typed position, takes one from a full Maps link, and refuses half a position", async () => {
+    const owner = await user("+919000000101");
+    const r = await registerShop(db, owner.id, signup({ latitude: "22.3071588", longitude: "73.1812187" }));
+    if (!r.ok) throw new Error(r.error);
+    expect(await at(r.businessId)).toEqual({ lat: 22.30716, lng: 73.18122 });
+
+    const profile = { ...signup(), latitude: "", longitude: "" };
+    expect(await updateProfile(db, r.businessId, { ...profile, latitude: "22.3" })).toMatchObject({ ok: false });
+    expect(await at(r.businessId)).toEqual({ lat: 22.30716, lng: 73.18122 }); // unchanged
+
+    const mapsUrl = "https://www.google.com/maps/place/Speedy/@22.3115,73.1665,17z";
+    expect(await updateProfile(db, r.businessId, { ...profile, mapsUrl })).toEqual({ ok: true });
+    expect(await at(r.businessId)).toEqual({ lat: 22.3115, lng: 73.1665 });
+
+    // Cleared, with no position in the link: no location (the shop is listed after the ones that have one).
+    expect(await updateProfile(db, r.businessId, profile)).toEqual({ ok: true });
+    expect(await at(r.businessId)).toEqual({ lat: null, lng: null });
+
+    // Database backstop: out of range is refused.
+    await expect(db.update(branches).set({ latitude: 95, longitude: 73 }).where(eq(branches.businessId, r.businessId))).rejects.toThrow();
   });
 });
 

@@ -9,6 +9,7 @@ import { branches, businessSettings, businesses, cities, openingHours, vehiclePh
 import { directionsUrl } from "@/server/domain/shop/maps";
 import type { DayHours } from "@/server/domain/shop/opening-hours";
 import { modelKey, type CatalogVehicle } from "@/server/domain/availability/shop-models";
+import { shopLocation } from "@/server/domain/shop/location";
 
 const LISTED_SHOP_STATES = ["TRIAL", "ACTIVE", "GRACE"] as const;
 
@@ -16,7 +17,13 @@ export async function getShopListing(db: Db, businessId: string) {
   const [row] = await db
     .select({
       shop: { id: businesses.id, name: businesses.name, description: businesses.description, phone: businesses.contactPhone },
-      branch: { address: branches.address, area: branches.area, mapsUrl: branches.mapsUrl },
+      branch: {
+        address: branches.address,
+        area: branches.area,
+        mapsUrl: branches.mapsUrl,
+        latitude: branches.latitude,
+        longitude: branches.longitude,
+      },
       city: { id: cities.id, name: cities.name },
       settings: {
         lateChargeEnabled: businessSettings.lateChargeEnabled,
@@ -94,6 +101,8 @@ export async function listShops(db: Db, cityId: string) {
       id: businesses.id,
       name: businesses.name,
       area: branches.area,
+      latitude: branches.latitude,
+      longitude: branches.longitude,
       closedUntil: businessSettings.closedUntil,
       vehicles: count(vehicles.id),
       fromHourlyPaise: min(vehicles.hourlyPricePaise),
@@ -104,7 +113,7 @@ export async function listShops(db: Db, cityId: string) {
     .innerJoin(vehicles, and(eq(vehicles.businessId, businesses.id), eq(vehicles.status, "ACTIVE")))
     .innerJoin(vehicleTypes, and(eq(vehicleTypes.id, vehicles.vehicleTypeId), eq(vehicleTypes.isEnabled, true)))
     .where(and(eq(branches.cityId, cityId), inArray(businesses.status, [...LISTED_SHOP_STATES])))
-    .groupBy(businesses.id, businesses.name, branches.area, businessSettings.closedUntil)
+    .groupBy(businesses.id, businesses.name, branches.id, businessSettings.closedUntil)
     .orderBy(asc(businesses.name));
   if (rows.length === 0) return [];
 
@@ -113,8 +122,9 @@ export async function listShops(db: Db, cityId: string) {
     .from(openingHours)
     .where(sql`${openingHours.businessId} = ANY(${sql.param(rows.map((r) => r.id))}::uuid[])`);
   const hours = Map.groupBy(hourRows, (h) => h.businessId);
-  return rows.map((r) => ({
+  return rows.map(({ latitude, longitude, ...r }) => ({
     ...r,
+    location: shopLocation(latitude, longitude),
     fromHourlyPaise: Number(r.fromHourlyPaise),
     hours: (hours.get(r.id) ?? []).map(
       (h): DayHours => ({ weekday: h.weekday as DayHours["weekday"], openMinute: h.openMinute, closeMinute: h.closeMinute }),

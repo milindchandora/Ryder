@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { bookingEvents, bookings, businessSettings, businesses, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
+import { bookingEvents, bookings, branches, businessSettings, businesses, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
 import { approveShop, registerShop } from "@/server/shops/shops";
 import { createVehicle } from "@/server/shops/vehicles";
 import { createBlock, createHold, listOccupancy, removeBlock } from "@/server/availability/occupancy";
@@ -268,7 +268,9 @@ describe("shop page (D-67)", () => {
     expect(listing?.hours).toHaveLength(7);
 
     const { listShops } = await import("@/server/listings/shop");
-    expect(await listShops(db, cityId)).toMatchObject([{ id: businessId, name: "Speedy", area: "Alkapuri", vehicles: 1, fromHourlyPaise: 6000 }]);
+    expect(await listShops(db, cityId)).toMatchObject([{ id: businessId, name: "Speedy", area: "Alkapuri", vehicles: 1, fromHourlyPaise: 6000, location: null }]);
+    await db.update(branches).set({ latitude: 22.3115, longitude: 73.1665 }).where(eq(branches.businessId, businessId));
+    expect((await listShops(db, cityId))[0].location).toEqual({ lat: 22.3115, lng: 73.1665 }); // D-71
     expect((await listShops(db, cityId))[0].hours).toHaveLength(7);
 
     await db.update(vehicles).set({ status: "INACTIVE" }).where(eq(vehicles.id, vehicleId));

@@ -11,6 +11,8 @@ import { searchAvailableVehicles } from "@/server/availability/search";
 import { groupIdenticalVehicles } from "@/server/domain/availability/group";
 import { shopModels, type ShopModel } from "@/server/domain/availability/shop-models";
 import { openStatus } from "@/server/domain/shop/closing";
+import { distanceKm, formatDistance, shopLocation } from "@/server/domain/shop/location";
+import { customerLocation } from "@/server/listings/customer-location";
 import { summarizeHours } from "@/server/domain/shop/opening-hours";
 import { describeDeposit } from "@/server/domain/pricing/deposit";
 import { convenienceFeePaise } from "@/server/domain/pricing/convenience";
@@ -47,7 +49,7 @@ async function Shop({ params, searchParams }: Props) {
   if (!UUID.test(businessId)) notFound();
   await io(); // availability depends on the current time: never prerendered or cached (D-29)
   const now = systemClock();
-  const [listing, ctx] = await Promise.all([getShopListing(db, businessId), loadSearchContext(db, now, sp)]);
+  const [listing, ctx, me] = await Promise.all([getShopListing(db, businessId), loadSearchContext(db, now, sp), customerLocation()]);
   if (!listing || !ctx) notFound();
   const { start, end } = ctx;
 
@@ -60,6 +62,8 @@ async function Shop({ params, searchParams }: Props) {
   const status = openStatus(now, listing.hours, listing.settings.closedUntil);
   const here = `/shops/${businessId}?${ctx.timesQuery}`;
   const firstFree = models.find((m) => m.offer)?.key;
+  const shopAt = shopLocation(listing.branch.latitude, listing.branch.longitude);
+  const away = me && shopAt ? formatDistance(distanceKm(me, shopAt)) : null;
 
   return (
     <div className="space-y-4">
@@ -72,6 +76,7 @@ async function Shop({ params, searchParams }: Props) {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{listing.shop.name}</h1>
             <p className="mt-0.5 text-sm text-neutral-600">
+              {away && <span className="font-semibold text-neutral-800">{away} away · </span>}
               {listing.branch.area}, {listing.city.name}
             </p>
           </div>

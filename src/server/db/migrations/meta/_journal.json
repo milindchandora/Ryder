@@ -162,6 +162,13 @@
       "when": 1797201105731,
       "tag": "0022_return_reminder",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797315020630,
+      "tag": "0023_shop_location",
+      "breakpoints": true
     }
   ]
 }

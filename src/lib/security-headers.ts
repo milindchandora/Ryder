@@ -32,7 +32,7 @@ export function securityHeaders(isDev: boolean): { key: string; value: string }[
     { key: "X-Frame-Options", value: "DENY" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     // RYDER uses no camera, microphone or location; payment is allowed for Razorpay's window.
-    { key: "Permissions-Policy", value: `camera=(), microphone=(), geolocation=(), payment=(self "${RAZORPAY.replace("*.", "api.")}")` },
+    { key: "Permissions-Policy", value: `camera=(), microphone=(), geolocation=(self), payment=(self "${RAZORPAY.replace("*.", "api.")}")` },
     ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]),
   ];
 }

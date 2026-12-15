@@ -7,6 +7,9 @@ import { db } from "@/server/db";
 import { listShops } from "@/server/listings/shop";
 import { loadSearchContext, type SearchInput } from "@/server/listings/search-context";
 import { openStatus } from "@/server/domain/shop/closing";
+import { formatDistance, rankShops } from "@/server/domain/shop/location";
+import { customerLocation } from "@/server/listings/customer-location";
+import { NearMeButton } from "@/components/near-me";
 import { formatIstDateTime, formatIstTime, istDateOf, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 
@@ -34,7 +37,9 @@ async function Shops({ searchParams }: Props) {
   const now = systemClock();
   const ctx = await loadSearchContext(db, now, sp);
   if (!ctx) return <p>RYDER isn&apos;t live in any city yet.</p>;
-  const shops = await listShops(db, ctx.city.id);
+  const [all, here] = await Promise.all([listShops(db, ctx.city.id), customerLocation()]);
+  // Nearest first when the customer shared their location (D-71); otherwise open shops first.
+  const shops = rankShops(all.map((s) => ({ ...s, status: openStatus(now, s.hours, s.closedUntil) })), here);
 
   return (
     <div className="space-y-4">
@@ -45,11 +50,16 @@ async function Shops({ searchParams }: Props) {
             ? "No shops are listed yet."
             : `${shops.length} ${shops.length === 1 ? "shop" : "shops"} · open one to see what's free and book`}
         </p>
+        {shops.length > 0 && (
+          <div className="mt-3">
+            <NearMeButton active={here !== null} />
+          </div>
+        )}
       </div>
 
       <ul className="space-y-3">
         {shops.map((s) => {
-          const status = openStatus(now, s.hours, s.closedUntil);
+          const status = s.status;
           const opens = !status.open && status.opensAt;
           return (
             <li key={s.id}>
@@ -70,7 +80,10 @@ async function Shops({ searchParams }: Props) {
                           : "Closed"}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-sm text-neutral-600">{s.area}</p>
+                  <p className="mt-0.5 text-sm text-neutral-600">
+                    {s.distanceKm !== null && <span className="font-semibold text-neutral-800">{formatDistance(s.distanceKm)} · </span>}
+                    {s.area}
+                  </p>
                   <p className="mt-1 text-sm">
                     {s.vehicles} {s.vehicles === 1 ? "vehicle" : "vehicles"} · from{" "}
                     <span className="font-semibold">{formatPaise(s.fromHourlyPaise)}/h</span>

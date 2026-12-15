@@ -2,6 +2,7 @@
  * Shop sign-up, approval, profile, opening hours, fees and late charge text.
  * Callers must authorize first (access.ts); these functions validate input and enforce data rules.
  */
+import { coordsFromMapsUrl, parseLatLng } from "@/server/domain/shop/location";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/server/db";
@@ -39,11 +40,19 @@ const profileSchema = z.object({
   area: text(80),
   mapsUrl: z.string().optional().default(""),
   description: optionalText(1000),
+  /** D-71: the shop's position, typed or filled in by "Use my current location". Optional. */
+  latitude: z.string().optional().default(""),
+  longitude: z.string().optional().default(""),
 });
 
 export type ProfileInput = z.input<typeof profileSchema>;
 
-type Profile = Omit<z.output<typeof profileSchema>, "mapsUrl"> & { contactPhone: string; mapsUrl: string | null };
+type Profile = Omit<z.output<typeof profileSchema>, "mapsUrl" | "latitude" | "longitude"> & {
+  contactPhone: string;
+  mapsUrl: string | null;
+  latitude: number | null;
+  longitude: number | null;
+};
 
 function parseProfile(input: ProfileInput): Result<{ value: Profile }> {
   const parsed = profileSchema.safeParse(input);
@@ -52,7 +61,11 @@ function parseProfile(input: ProfileInput): Result<{ value: Profile }> {
   if (!contactPhone) return fail("Enter a valid 10-digit mobile number for the shop.");
   const mapsUrl = normalizeMapsUrl(parsed.data.mapsUrl);
   if (mapsUrl === "INVALID") return fail("Paste the shop's link from Google Maps (Share → Copy link).");
-  return { ok: true, value: { ...parsed.data, contactPhone, mapsUrl } };
+  const typed = parseLatLng(parsed.data.latitude, parsed.data.longitude);
+  if (typed === "INVALID") return fail("Shop location: tap “Use my current location” at the shop, or enter both latitude and longitude.");
+  // No position typed: a full Google Maps link often carries one.
+  const at = typed ?? coordsFromMapsUrl(mapsUrl);
+  return { ok: true, value: { ...parsed.data, contactPhone, mapsUrl, latitude: at?.lat ?? null, longitude: at?.lng ?? null } };
 }
 
 /** Opening hours as typed in the form: weekday → { open, close } or closed. */
@@ -95,7 +108,7 @@ export async function registerShop(db: Db, userId: string, input: SignupInput): 
       .returning({ id: businesses.id });
     await tx.insert(businessMembers).values({ businessId: b.id, userId, role: "OWNER" });
     await tx.insert(businessSettings).values({ businessId: b.id });
-    await tx.insert(branches).values({ businessId: b.id, cityId: city.id, address: p.address, area: p.area, mapsUrl: p.mapsUrl });
+    await tx.insert(branches).values({ businessId: b.id, cityId: city.id, address: p.address, area: p.area, mapsUrl: p.mapsUrl, latitude: p.latitude, longitude: p.longitude });
     await tx.insert(openingHours).values(hours.hours.map((h) => ({ businessId: b.id, ...h })));
     return b.id;
   });
@@ -142,7 +155,10 @@ export async function updateProfile(db: Db, businessId: string, input: ProfileIn
       .update(businesses)
       .set({ name: p.name, contactPhone: p.contactPhone, description: p.description })
       .where(eq(businesses.id, businessId));
-    await tx.update(branches).set({ address: p.address, area: p.area, mapsUrl: p.mapsUrl }).where(eq(branches.businessId, businessId));
+    await tx
+      .update(branches)
+      .set({ address: p.address, area: p.area, mapsUrl: p.mapsUrl, latitude: p.latitude, longitude: p.longitude })
+      .where(eq(branches.businessId, businessId));
   });
   return { ok: true };
 }

@@ -9,6 +9,9 @@ import { formatIstTime, systemClock } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { listShops, shopShowcase } from "@/server/listings/shop";
 import { openStatus } from "@/server/domain/shop/closing";
+import { formatDistance, rankShops } from "@/server/domain/shop/location";
+import { customerLocation } from "@/server/listings/customer-location";
+import { NearMeButton } from "@/components/near-me";
 import { photoUrl } from "@/server/integrations/storage";
 import { eq } from "drizzle-orm";
 import { SiteHeader } from "@/components/site-header";
@@ -110,12 +113,12 @@ async function CustomerHome() {
   await io(); // the suggested pickup time and "open now" depend on the current time
   const now = systemClock();
   const ctx = await loadSearchContext(db, now, {});
-  const allShops = ctx ? await listShops(db, ctx.city.id) : [];
-  // Open shops first, then the ones with more to choose from; name breaks ties.
-  const shops = allShops
-    .map((s) => ({ ...s, status: openStatus(now, s.hours, s.closedUntil) }))
-    .sort((a, b) => Number(b.status.open) - Number(a.status.open) || b.vehicles - a.vehicles || a.name.localeCompare(b.name))
-    .slice(0, HOME_SHOPS);
+  const [allShops, here] = await Promise.all([ctx ? listShops(db, ctx.city.id) : [], customerLocation()]);
+  // Nearest first when the customer shared their location, else open shops and bigger choice first (D-71).
+  const shops = rankShops(
+    allShops.map((s) => ({ ...s, status: openStatus(now, s.hours, s.closedUntil) })),
+    here,
+  ).slice(0, HOME_SHOPS);
   const showcase = await shopShowcase(db, shops.map((s) => s.id), MODELS_PER_ROW);
 
   return (
@@ -137,6 +140,7 @@ async function CustomerHome() {
 
       {shops.length > 0 && (
         <section className="space-y-6">
+          <NearMeButton active={here !== null} />
           {shops.map((s) => {
             const models = showcase.get(s.id) ?? [];
             return (
@@ -145,6 +149,7 @@ async function CustomerHome() {
                   <Link href={`/shops/${s.id}`} className="min-w-0">
                     <span className="font-bold">{s.name}</span>{" "}
                     <span className="text-sm text-neutral-600">
+                      {s.distanceKm !== null && `${formatDistance(s.distanceKm)} · `}
                       {s.area} · {s.status.open ? `open till ${formatIstTime(s.status.closesAt)}` : "closed now"}
                     </span>
                   </Link>

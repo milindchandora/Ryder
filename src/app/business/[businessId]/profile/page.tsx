@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
+import { ShopLocationFields } from "@/components/location-fields";
 import { Card, Field, OpeningHoursFields, RupeeInput, TextInput, inputClass } from "@/components/fields";
 import { requireShopAccess } from "@/server/auth/dal";
 import { db } from "@/server/db";
@@ -42,6 +43,7 @@ async function Profile({ params }: Props) {
           <Field label="Google Maps link" hint="Optional. In Google Maps, open your shop → Share → Copy link, and paste it here. Customers tap it for directions.">
             <TextInput name="mapsUrl" inputMode="url" placeholder="https://maps.app.goo.gl/..." defaultValue={shop.branch.mapsUrl ?? ""} />
           </Field>
+          <ShopLocationFields latitude={shop.branch.latitude} longitude={shop.branch.longitude} />
           <Field label="Shop phone">
             <TextInput name="contactPhone" inputMode="numeric" required defaultValue={business.contactPhone?.slice(3) ?? ""} />
           </Field>
