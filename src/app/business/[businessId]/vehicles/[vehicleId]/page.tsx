@@ -15,6 +15,7 @@ import { formatPaise } from "@/lib/money";
 import { addPhotoAction, removePhotoAction, setVehicleStatusAction, updateVehicleAction } from "@/app/business/actions";
 import { VEHICLE_STATUS_LABEL, VEHICLE_STATUS_TEXT, VehicleFields } from "../vehicle-fields";
 import { PhotoUpload } from "./photo-upload";
+import { RemovePhotoButton } from "./remove-photo-button";
 
 type Props = {
   params: Promise<{ businessId: string; vehicleId: string }>;
@@ -73,17 +74,11 @@ async function VehicleDetail({ params, searchParams }: Props) {
         </p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((p) => (
-            <figure key={p.id} className="space-y-2">
-              {/* eslint-disable-next-line @next/next/no-img-element -- local dev storage; switch to next/image with R2 */}
+            <figure key={p.id} className="relative space-y-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- photos come from Cloudinary in the size this screen needs */}
               <img src={photoUrl(p.storageKey)} alt={title} className="aspect-[4/3] w-full rounded-lg object-cover" />
               {canEdit && photos.length > PHOTO_LIMITS.minPerVehicle && (
-                <ActionForm
-                  action={removePhotoAction.bind(null, businessId, p.id)}
-                  submitLabel="Remove"
-                  pendingLabel="Removing…"
-                  variant="danger"
-                  confirm="Remove this photo?"
-                />
+                <RemovePhotoButton action={removePhotoAction.bind(null, businessId, p.id)} />
               )}
             </figure>
           ))}

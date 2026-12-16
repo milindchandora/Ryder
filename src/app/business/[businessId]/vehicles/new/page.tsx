@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/fields";
@@ -8,6 +9,7 @@ import { getShopDetails } from "@/server/shops/shops";
 import { PHOTO_LIMITS, getVehicle, listEnabledVehicleTypes } from "@/server/shops/vehicles";
 import { createVehicleAction } from "@/app/business/actions";
 import { VehicleFields } from "../vehicle-fields";
+import { photoUrl } from "@/server/integrations/storage";
 import { PhotoPicker } from "./photo-picker";
 
 type Props = { params: Promise<{ businessId: string }>; searchParams: Promise<{ copy?: string }> };
@@ -32,20 +34,21 @@ async function NewVehicle({ params, searchParams }: Props) {
   ]);
   if (!shop) return <p>Shop setup is incomplete. Contact RYDER support.</p>;
   const from = source?.vehicle;
-  // "Add another like this" copies the photos when the vehicle has enough; otherwise new ones are needed (D-75).
-  const copiesPhotos = (source?.photos.length ?? 0) >= PHOTO_LIMITS.minPerVehicle;
+  // "Add another like this" starts with that vehicle's photos; the owner can remove some and add others (D-75).
+  const copied = (source?.photos ?? []).map((p) => ({ id: p.id, url: photoUrl(p.storageKey) }));
 
   return (
     <Card title={from ? `Add another ${from.brand} ${from.model}` : "Add a vehicle"}>
       {from && (
         <p className="text-sm text-neutral-600">
-          Details, prices, deposit{copiesPhotos ? " and photos" : ""} are copied from {from.registrationNumber}. Just enter the new
+          Details, prices, deposit{copied.length ? " and photos" : ""} are copied from {from.registrationNumber}. Just enter the new
           registration number — or several, one per line.
         </p>
       )}
-      <ActionForm action={createVehicleAction.bind(null, businessId, from?.id ?? null)} submitLabel="Save">
+      {/* A new key on every visit: Next keeps a page's state between visits, and an earlier visit's photos must not stay. */}
+      <ActionForm key={randomUUID()} action={createVehicleAction.bind(null, businessId, from?.id ?? null)} submitLabel="Save">
         <VehicleFields types={types} copyFrom={from} defaultFeePaise={shop.settings.defaultReservationFeePaise} />
-        {!copiesPhotos && <PhotoPicker min={PHOTO_LIMITS.minPerVehicle} max={PHOTO_LIMITS.maxPerVehicle} />}
+        <PhotoPicker min={PHOTO_LIMITS.minPerVehicle} max={PHOTO_LIMITS.maxPerVehicle} copied={copied} />
       </ActionForm>
     </Card>
   );

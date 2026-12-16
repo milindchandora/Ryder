@@ -302,7 +302,7 @@ describe("several vehicles of the same model", () => {
     it("a new vehicle needs 2 to 6 good photos, or nothing is added", async () => {
       const { businessId } = await approvedShop();
       const { files, storage } = memoryStorage();
-      const add = (photos: Uint8Array[]) => createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", photos, NOW);
+      const add = (photos: Uint8Array[]) => createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", { uploads: photos }, NOW);
       expect(await add([])).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
       expect(await add([jpg(1)])).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
       expect(await add([1, 2, 3, 4, 5, 6, 7].map(jpg))).toEqual({ ok: false, error: "A vehicle can have up to 6 photos." });
@@ -320,7 +320,7 @@ describe("several vehicles of the same model", () => {
     it("vehicles added together each get their own copy of the photos", async () => {
       const { businessId } = await approvedShop();
       const { files, storage } = memoryStorage();
-      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002\nGJ06AB0003", [jpg(1), jpg(2), jpg(3)], NOW);
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002\nGJ06AB0003", { uploads: [jpg(1), jpg(2), jpg(3)] }, NOW);
       if (!r.ok) throw new Error(r.error);
       for (const id of r.vehicleIds) {
         const v = await getVehicle(db, businessId, id);
@@ -330,30 +330,49 @@ describe("several vehicles of the same model", () => {
       expect(files.size).toBe(9);
     });
 
-    it("\"Add another like this\" copies the vehicle's photos, if it has at least 2", async () => {
+    it("\"Add another like this\" copies the photos the owner keeps, plus new ones; 2 to 6 together", async () => {
       const { businessId } = await approvedShop();
       const { files, storage } = memoryStorage();
-      const src = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0001" }), NOW);
+      const src = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", { uploads: [jpg(1), jpg(2), jpg(3)] }, NOW);
       if (!src.ok) throw new Error(src.error);
-      expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg(1))).toEqual({ ok: true });
-      const tooFew = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0002", { fromVehicleId: src.vehicleId }, NOW);
-      expect(tooFew).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
+      const srcId = src.vehicleIds[0];
+      const srcPhotos = (await getVehicle(db, businessId, srcId))!.photos;
+      const copy = (photoIds: string[], uploads: Uint8Array[], regs: string) =>
+        createVehiclesWithPhotos(db, storage, businessId, vehicle(), regs, { uploads, copy: { fromVehicleId: srcId, photoIds } }, NOW);
 
-      expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg(2))).toEqual({ ok: true });
-      const copies = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0002\nGJ06AB0003", { fromVehicleId: src.vehicleId }, NOW);
-      if (!copies.ok) throw new Error(copies.error);
-      for (const id of copies.vehicleIds) {
+      // Keeping only one and adding none is too few; nothing is added.
+      expect(await copy([srcPhotos[0].id], [], "GJ06AB0002")).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
+      expect(await copy(srcPhotos.map((p) => p.id), [4, 5, 6, 7].map(jpg), "GJ06AB0002")).toEqual({ ok: false, error: "A vehicle can have up to 6 photos." });
+
+      // Keep all three: each new vehicle gets its own copies.
+      const all = await copy(srcPhotos.map((p) => p.id), [], "GJ06AB0002\nGJ06AB0003");
+      if (!all.ok) throw new Error(all.error);
+      for (const id of all.vehicleIds) {
         const v = await getVehicle(db, businessId, id);
-        expect(v?.photos).toHaveLength(2);
-        expect(v?.photos[0].storageKey.startsWith(`vehicles/${id}/`)).toBe(true);
+        expect(v?.photos).toHaveLength(3);
+        expect(v?.photos.every((p) => p.storageKey.startsWith(`vehicles/${id}/`))).toBe(true);
       }
-      expect(files.size).toBe(6); // the original 2 + 2 own copies per new vehicle
+      expect(files.size).toBe(9);
+
+      // Keep the first one only and add a new photo: the kept one comes first, then the new one.
+      const mixed = await copy([srcPhotos[0].id], [jpg(9)], "GJ06AB0004");
+      if (!mixed.ok) throw new Error(mixed.error);
+      const v = (await getVehicle(db, businessId, mixed.vehicleIds[0]))!;
+      expect(v.photos).toHaveLength(2);
+      expect((await storage.get(v.photos[0].storageKey))?.[4]).toBe(1);
+      expect((await storage.get(v.photos[1].storageKey))?.[4]).toBe(9);
+
+      // Photos of a vehicle that isn't the one being copied are ignored.
+      const other = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0005", { uploads: [jpg(1), jpg(2)] }, NOW);
+      if (!other.ok) throw new Error(other.error);
+      const otherPhoto = (await getVehicle(db, businessId, other.vehicleIds[0]))!.photos[0].id;
+      expect(await copy([srcPhotos[0].id, otherPhoto], [], "GJ06AB0006")).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
     });
 
     it("a failed upload adds nothing and leaves no files behind", async () => {
       const { businessId } = await approvedShop();
       const { files, storage } = memoryStorage(3);
-      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002", [jpg(1), jpg(2)], NOW);
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002", { uploads: [jpg(1), jpg(2)] }, NOW);
       expect(r.ok).toBe(false);
       expect(await countVehicles(businessId)).toBe(0);
       expect(files.size).toBe(0);
@@ -362,7 +381,7 @@ describe("several vehicles of the same model", () => {
     it("never more than 6, even when uploads arrive together; never fewer than 2 by removing", async () => {
       const { businessId } = await approvedShop();
       const { files, storage } = memoryStorage();
-      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", [jpg(1), jpg(2)], NOW);
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", { uploads: [jpg(1), jpg(2)] }, NOW);
       if (!r.ok) throw new Error(r.error);
       const id = r.vehicleIds[0];
 

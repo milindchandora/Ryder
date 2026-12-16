@@ -349,8 +349,9 @@ async function inBatches<T>(items: T[], limit: number, work: (item: T) => Promis
 
 /**
  * Adds one or more vehicles of the same model together with their photos (D-75): all or nothing.
- * `photos` are new uploads (2–6), or `{ fromVehicleId }` for "Add another like this", which copies that vehicle's photos.
- * Every new vehicle gets its own copy of each photo, so removing one never touches another vehicle.
+ * `photos.uploads` are new photos; for "Add another like this", `photos.copy` also copies the chosen photos of that
+ * vehicle (the owner can drop some and add others). Together 2–6. Every new vehicle gets its own copy of each photo,
+ * so removing one never touches another vehicle.
  */
 export async function createVehiclesWithPhotos(
   db: Db,
@@ -358,27 +359,29 @@ export async function createVehiclesWithPhotos(
   businessId: string,
   input: VehicleInput,
   registrationText: string,
-  photos: Uint8Array[] | { fromVehicleId: string },
+  photos: { uploads: Uint8Array[]; copy?: { fromVehicleId: string; photoIds: string[] } },
   now: Date,
 ): Promise<Result<{ vehicleIds: string[] }>> {
+  const kept = photos.copy ? new Set(photos.copy.photoIds) : new Set<string>();
+  if (kept.size + photos.uploads.length < PHOTO_LIMITS.minPerVehicle) return fail(TOO_FEW_PHOTOS);
+  if (kept.size + photos.uploads.length > PHOTO_LIMITS.maxPerVehicle) return fail(TOO_MANY_PHOTOS);
   const files: { bytes: Uint8Array; ext: string }[] = [];
-  if (Array.isArray(photos)) {
-    for (const bytes of photos) {
-      const checked = checkPhoto(bytes);
-      if (!checked.ok) return checked;
-      files.push({ bytes, ext: checked.ext });
-    }
-  } else {
-    const source = await getVehicle(db, businessId, photos.fromVehicleId);
+  if (photos.copy && kept.size) {
+    // Only photos of that vehicle, in this shop, in their own order.
+    const source = await getVehicle(db, businessId, photos.copy.fromVehicleId);
     if (!source) return fail("Vehicle not found.");
-    for (const p of source.photos) {
+    for (const p of source.photos.filter((p) => kept.has(p.id))) {
       const bytes = await storage.get(p.storageKey);
       const ext = bytes && detectImageExt(bytes);
       if (bytes && ext) files.push({ bytes, ext });
     }
   }
+  for (const bytes of photos.uploads) {
+    const checked = checkPhoto(bytes);
+    if (!checked.ok) return checked;
+    files.push({ bytes, ext: checked.ext });
+  }
   if (files.length < PHOTO_LIMITS.minPerVehicle) return fail(TOO_FEW_PHOTOS);
-  if (files.length > PHOTO_LIMITS.maxPerVehicle) return fail(TOO_MANY_PHOTOS);
 
   const created = await createVehicles(db, businessId, input, registrationText, now);
   if (!created.ok) return created;

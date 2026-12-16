@@ -137,15 +137,15 @@ export async function setLateChargeAction(businessId: string, _prev: FormState, 
 
 /**
  * Adds one vehicle, or several of the same model (one registration number per line), with their photos (D-75).
- * Photos come from the form (2–6); with `copyFrom` and no new photos, that vehicle's photos are copied.
+ * Photos come from the form (2–6): new ones, plus, with `copyFrom`, the photos of that vehicle the owner kept.
  */
 export async function createVehicleAction(businessId: string, copyFrom: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const auth = await authorizeShop(businessId, "vehicle.edit");
   if (!auth.ok) return { error: auth.error };
   const files = fd.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
-  const photos = copyFrom && files.length === 0
-    ? { fromVehicleId: copyFrom }
-    : await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
+  const uploads = await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
+  const photoIds = fd.getAll("copyPhoto").map(String);
+  const photos = { uploads, copy: copyFrom ? { fromVehicleId: copyFrom, photoIds } : undefined };
   const result = await createVehiclesWithPhotos(
     db, getPhotoStorage(), businessId, vehicleFromForm(fd), str(fd, "registrationNumbers"), photos, systemClock(),
   );
