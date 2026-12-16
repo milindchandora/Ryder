@@ -14,7 +14,7 @@ Launching first in Vadodara, Gujarat.
 
 | For | Features |
 |---|---|
-| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every day and every vehicle with its bookings (also while locked) · stats: rent earned and vehicles ranked by money and how busy they were |
+| **Shop owners** | Register a shop · profile and opening hours (24-hour format) · add vehicles with hourly price, 24-hour price, reservation fee, minimum hours and deposit (money or a document) · add several of the same model at once, or "add another like this" · photo upload (served from Cloudinary in the right size for each screen) · late-return charge (on by default, can be switched off) · add or remove staff · day-by-day availability calendar · Google Maps directions link · one-tap "Open for bookings" switch · subscription page with a fuel gauge: recharge a month like a phone plan, or add extra vehicles for the rest of the month · booking PDF for any date range: totals, every day and every vehicle with its bookings (also while locked) · stats: rent earned and vehicles ranked by money and how busy they were |
 | **Shops (owner and staff)** | Accept or decline booking requests within 10 minutes · mark pickup (after checking documents) and return · RYDER calculates the late charge and any wait discount |
 | **Staff** | Log in with their own number · availability calendar · block time for walk-in, phone or WhatsApp customers in two taps (can't change prices or settings) |
 | **RYDER admin** | Approve or reject new shops (approval starts a 30-day free trial with the largest plan's vehicle limit) · admin console with a sidebar: platform overview, shops by state with plan, vehicle limit and 30-day numbers, every vehicle (correct prices and fees), customers, bookings searchable by number, phone or vehicle · edit and add subscription plans, with rules that never hurt a shop already on one · suspend a shop or vehicle with a reason: upcoming bookings are cancelled and refunded at once · choose whether each shop confirms bookings by hand or automatically |
@@ -40,12 +40,12 @@ Launching first in Vadodara, Gujarat.
 
 ## Tech stack
 
-**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · **pdfkit** (booking PDFs, drawn directly) · planned: MSG91 (SMS), Cloudflare R2 (photos)
+**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · **pdfkit** (booking PDFs, drawn directly) · **Cloudinary** (vehicle photos) · planned: an SMS provider for login codes
 
 ## Tests
 
 ```bash
-npm run test:all        # 297 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 301 tests: unit + integration against a real PostgreSQL database
 npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
 npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages

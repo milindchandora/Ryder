@@ -1,10 +1,11 @@
 /**
- * Photo storage behind one small interface (§15: Cloudflare R2 / S3 in production).
- * Development uses a local folder (.data/uploads, git-ignored).
- * TODO(Phase 8): add the R2 provider before going live; the local provider refuses to run in production.
+ * Photo storage behind one small interface. STORAGE_PROVIDER picks it: "cloudinary" (D-74, chosen because it needs no
+ * card; Cloudflare R2 can replace it later behind the same interface) or "local" (a git-ignored folder,
+ * .data/uploads, for development; refused in production).
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { cloudinaryStorage, cloudinaryUrl, type PhotoSize } from "./cloudinary";
 
 export interface PhotoStorage {
   put(key: string, bytes: Uint8Array): Promise<void>;
@@ -57,9 +58,18 @@ function localStorage(root: string): PhotoStorage {
 
 let instance: PhotoStorage | undefined;
 
+function cloudinaryConfig() {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) throw new Error("STORAGE_PROVIDER=cloudinary needs CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET.");
+  return { cloudName, apiKey, apiSecret };
+}
+
 export function getPhotoStorage(): PhotoStorage {
   if (instance) return instance;
   const provider = process.env.STORAGE_PROVIDER ?? "local";
+  if (provider === "cloudinary") return (instance = cloudinaryStorage(cloudinaryConfig()));
   if (provider !== "local") throw new Error(`Unknown STORAGE_PROVIDER: ${provider}`);
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_STORAGE !== "1") {
     throw new Error("Local photo storage is for development only. Configure R2 before going live.");
@@ -68,6 +78,10 @@ export function getPhotoStorage(): PhotoStorage {
   return instance;
 }
 
-export function photoUrl(storageKey: string): string {
+/** Where a photo is shown from: "card" for lists, "full" for the vehicle page. Local storage has one size. */
+export function photoUrl(storageKey: string, size: PhotoSize = "card"): string {
+  if (process.env.STORAGE_PROVIDER === "cloudinary" && process.env.CLOUDINARY_CLOUD_NAME) {
+    return cloudinaryUrl(process.env.CLOUDINARY_CLOUD_NAME, storageKey, size);
+  }
   return `/api/photos/${storageKey}`;
 }

@@ -5,7 +5,7 @@
  * Razorpay (its payment window, D-39/D-48). Inline scripts stay allowed: Next.js and our theme script
  * (D-46) need them without nonces, and React escapes everything we render. `frame-ancestors 'none'` stops other
  * sites from showing RYDER inside a frame (clickjacking). Razorpay's redirect mode (cards/netbanking on phones)
- * posts a form to Razorpay, so `form-action` allows it. Development adds what Next.js's dev tools need.
+ * posts a form to Razorpay, so `form-action` allows it. Images may also come from Cloudinary (vehicle photos, D-74). Development adds what Next.js's dev tools need.
  */
 const RAZORPAY = "https://*.razorpay.com";
 
@@ -14,7 +14,8 @@ export function securityHeaders(isDev: boolean): { key: string; value: string }[
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' ${RAZORPAY}${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${RAZORPAY}`,
+    // Vehicle photos are served by Cloudinary (D-74).
+    `img-src 'self' data: blob: ${RAZORPAY} https://res.cloudinary.com`,
     "font-src 'self' data:",
     `connect-src 'self' ${RAZORPAY}${isDev ? " ws: wss:" : ""}`,
     `frame-src ${RAZORPAY}`,

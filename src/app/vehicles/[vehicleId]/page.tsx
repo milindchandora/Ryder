@@ -93,7 +93,7 @@ async function Vehicle({ params, searchParams }: Props) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     key={key}
-                    src={photoUrl(key)}
+                    src={photoUrl(key, "full")}
                     alt={`${title}, photo ${i + 1} of ${photos.length}`}
                     className="aspect-[4/3] w-full shrink-0 snap-center object-cover"
                     loading={i === 0 ? "eager" : "lazy"}
