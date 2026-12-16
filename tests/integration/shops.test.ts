@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { branches, businesses, businessSettings, cities, users, vehicleTypes, vehicles } from "@/server/db/schema";
 import { authorizeShopAction } from "@/server/shops/access";
 import { approveShop, registerShop, rejectShop, setLateCharge, updateProfile, type SignupInput } from "@/server/shops/shops";
-import { copyVehiclePhotos, createVehicle, createVehicles, getVehicle, sameModelVehicles, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
+import { addVehiclePhoto, createVehicle, createVehicles, createVehiclesWithPhotos, getVehicle, removeVehiclePhoto, sameModelVehicles, updateVehicle, type VehicleInput } from "@/server/shops/vehicles";
 import type { PhotoStorage } from "@/server/integrations/storage";
 import { addStaff, removeStaff } from "@/server/shops/staff";
 import { MIN_RENT_BELOW_FEE } from "@/server/domain/pricing/rent";
@@ -281,29 +281,105 @@ describe("several vehicles of the same model", () => {
     expect(new Set(all.map((v) => v.registrationNumber)).size).toBe(4);
   });
 
-  it("copies photos as new files to the new vehicles", async () => {
-    const { businessId } = await approvedShop();
-    const src = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0001" }), NOW);
-    if (!src.ok) throw new Error(src.error);
-    const files = new Map<string, Uint8Array>();
-    const storage: PhotoStorage = {
-      async put(k, b) { files.set(k, b); },
-      async get(k) { return files.get(k) ?? null; },
-      async delete(k) { files.delete(k); },
-    };
-    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-    const { addVehiclePhoto } = await import("@/server/shops/vehicles");
-    expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg)).toEqual({ ok: true });
-
-    const copies = await createVehicles(db, businessId, vehicle(), "GJ06AB0002\nGJ06AB0003", NOW);
-    if (!copies.ok) throw new Error(copies.error);
-    await copyVehiclePhotos(db, storage, businessId, src.vehicleId, copies.vehicleIds);
-    for (const id of copies.vehicleIds) {
-      const v = await getVehicle(db, businessId, id);
-      expect(v?.photos).toHaveLength(1);
-      expect(v?.photos[0].storageKey.startsWith(`vehicles/${id}/`)).toBe(true);
+  describe("photos: at least 2, at most 6 (D-75)", () => {
+    const jpg = (n: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n]);
+    function memoryStorage(failAfter = Infinity) {
+      const files = new Map<string, Uint8Array>();
+      let puts = 0;
+      const storage: PhotoStorage = {
+        async put(k, b) {
+          if (++puts > failAfter) throw new Error("upload failed");
+          files.set(k, b);
+        },
+        async get(k) { return files.get(k) ?? null; },
+        async delete(k) { files.delete(k); },
+      };
+      return { files, storage };
     }
-    expect(files.size).toBe(3); // the original + one own copy per new vehicle
+    const countVehicles = async (businessId: string) =>
+      (await db.select().from(vehicles).where(eq(vehicles.businessId, businessId))).length;
+
+    it("a new vehicle needs 2 to 6 good photos, or nothing is added", async () => {
+      const { businessId } = await approvedShop();
+      const { files, storage } = memoryStorage();
+      const add = (photos: Uint8Array[]) => createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", photos, NOW);
+      expect(await add([])).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
+      expect(await add([jpg(1)])).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
+      expect(await add([1, 2, 3, 4, 5, 6, 7].map(jpg))).toEqual({ ok: false, error: "A vehicle can have up to 6 photos." });
+      expect(await add([jpg(1), new Uint8Array([1, 2, 3])])).toEqual({ ok: false, error: "Upload a JPG, PNG or WebP photo." });
+      expect(await countVehicles(businessId)).toBe(0);
+      expect(files.size).toBe(0);
+
+      const ok = await add([jpg(1), jpg(2)]);
+      if (!ok.ok) throw new Error(ok.error);
+      const v = await getVehicle(db, businessId, ok.vehicleIds[0]);
+      expect(v?.photos.map((p) => p.position)).toEqual([0, 1]);
+      expect(files.size).toBe(2);
+    });
+
+    it("vehicles added together each get their own copy of the photos", async () => {
+      const { businessId } = await approvedShop();
+      const { files, storage } = memoryStorage();
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002\nGJ06AB0003", [jpg(1), jpg(2), jpg(3)], NOW);
+      if (!r.ok) throw new Error(r.error);
+      for (const id of r.vehicleIds) {
+        const v = await getVehicle(db, businessId, id);
+        expect(v?.photos).toHaveLength(3);
+        expect(v?.photos.every((p) => p.storageKey.startsWith(`vehicles/${id}/`))).toBe(true);
+      }
+      expect(files.size).toBe(9);
+    });
+
+    it("\"Add another like this\" copies the vehicle's photos, if it has at least 2", async () => {
+      const { businessId } = await approvedShop();
+      const { files, storage } = memoryStorage();
+      const src = await createVehicle(db, businessId, vehicle({ registrationNumber: "GJ06AB0001" }), NOW);
+      if (!src.ok) throw new Error(src.error);
+      expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg(1))).toEqual({ ok: true });
+      const tooFew = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0002", { fromVehicleId: src.vehicleId }, NOW);
+      expect(tooFew).toEqual({ ok: false, error: "Add at least 2 photos of the vehicle." });
+
+      expect(await addVehiclePhoto(db, storage, businessId, src.vehicleId, jpg(2))).toEqual({ ok: true });
+      const copies = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0002\nGJ06AB0003", { fromVehicleId: src.vehicleId }, NOW);
+      if (!copies.ok) throw new Error(copies.error);
+      for (const id of copies.vehicleIds) {
+        const v = await getVehicle(db, businessId, id);
+        expect(v?.photos).toHaveLength(2);
+        expect(v?.photos[0].storageKey.startsWith(`vehicles/${id}/`)).toBe(true);
+      }
+      expect(files.size).toBe(6); // the original 2 + 2 own copies per new vehicle
+    });
+
+    it("a failed upload adds nothing and leaves no files behind", async () => {
+      const { businessId } = await approvedShop();
+      const { files, storage } = memoryStorage(3);
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001\nGJ06AB0002", [jpg(1), jpg(2)], NOW);
+      expect(r.ok).toBe(false);
+      expect(await countVehicles(businessId)).toBe(0);
+      expect(files.size).toBe(0);
+    });
+
+    it("never more than 6, even when uploads arrive together; never fewer than 2 by removing", async () => {
+      const { businessId } = await approvedShop();
+      const { files, storage } = memoryStorage();
+      const r = await createVehiclesWithPhotos(db, storage, businessId, vehicle(), "GJ06AB0001", [jpg(1), jpg(2)], NOW);
+      if (!r.ok) throw new Error(r.error);
+      const id = r.vehicleIds[0];
+
+      const results = await Promise.all([3, 4, 5, 6, 7, 8].map((n) => addVehiclePhoto(db, storage, businessId, id, jpg(n))));
+      expect(results.filter((x) => x.ok)).toHaveLength(4);
+      expect(results.filter((x) => !x.ok)).toEqual(Array(2).fill({ ok: false, error: "A vehicle can have up to 6 photos." }));
+      expect((await getVehicle(db, businessId, id))?.photos).toHaveLength(6);
+      expect(files.size).toBe(6); // refused uploads were deleted again
+
+      let photos = (await getVehicle(db, businessId, id))!.photos;
+      for (const p of photos.slice(0, 4)) expect(await removeVehiclePhoto(db, storage, businessId, p.id)).toEqual({ ok: true });
+      photos = (await getVehicle(db, businessId, id))!.photos;
+      expect(photos).toHaveLength(2);
+      const refused = await removeVehiclePhoto(db, storage, businessId, photos[0].id);
+      expect(refused).toEqual({ ok: false, error: "A vehicle needs at least 2 photos. Add the new photo first, then remove this one." });
+      expect(files.size).toBe(2);
+    });
   });
 });
 

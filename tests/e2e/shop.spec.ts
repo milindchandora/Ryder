@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { confirmedTestBooking, endSession, removeTestCustomer, sessionFor, withDb } from "./helpers";
 import { BOOKING_STATUS_LABEL } from "../../src/server/domain/booking/labels";
+import { getPhotoStorage } from "../../src/server/integrations/storage";
 
 // The demo shop with automatic accept (seeded owner +919000000003). The test makes its own booking and session.
 const SHOP = "Demo Rentals 2";
@@ -106,8 +107,51 @@ test("owner: add a vehicle photo, see it, remove it", async ({ page, baseURL }) 
     page.once("dialog", (d) => d.accept());
     await page.locator("figure").last().getByRole("button", { name: "Remove" }).click();
     await expect(photos).toHaveCount(before, { timeout: 20_000 });
+    // With only 2 photos left, none can be removed (D-75).
+    if (before <= 2) await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
   } finally {
     // If the test stopped half way, take its photo row off the demo vehicle again (only rows made during this test).
     await withDb((c) => c.query(`DELETE FROM vehicle_photos WHERE vehicle_id = $1 AND created_at >= $2`, [vehicleId, started]));
+  }
+});
+
+test("owner: a new vehicle needs at least 2 photos (D-75)", async ({ page, baseURL }) => {
+  const REG = "GJ06ZZ9901";
+  const businessId = await withDb(async (c) => (await c.query(`SELECT id FROM businesses WHERE name = $1`, [SHOP])).rows[0].id as string);
+  try {
+    await asOwner(page, baseURL!);
+    await page.goto(`/business/${businessId}/vehicles/new`);
+    await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[name="brand"]').fill("Test");
+    await page.locator('input[name="model"]').fill("E2E Scooter");
+    await page.locator('textarea[name="registrationNumbers"], input[name="registrationNumbers"]').fill(REG);
+    await page.locator('input[name="hourlyPrice"]').fill("120");
+    await page.locator('input[name="dayPrice"]').fill("500");
+    const chooser = page.locator('input[type="file"]:not([name])');
+
+    await chooser.setInputFiles({ name: "one.png", mimeType: "image/png", buffer: PNG });
+    await expect(page.getByText("1 of 6 · add 1 more")).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Add at least 2 photos of the vehicle.")).toBeVisible({ timeout: 30_000 });
+
+    await chooser.setInputFiles({ name: "two.png", mimeType: "image/png", buffer: PNG });
+    await expect(page.getByText("2 of 6", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Vehicle saved with its photos.")).toBeVisible({ timeout: 60_000 });
+    const photos = page.locator("figure img");
+    await expect(photos).toHaveCount(2);
+    await expect.poll(() => photos.first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 20_000 }).toBe(true);
+    await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  } finally {
+    // Remove only this test's vehicle and its photo files.
+    const keys = await withDb(async (c) => {
+      const { rows } = await c.query(
+        `SELECT p.storage_key FROM vehicle_photos p JOIN vehicles v ON v.id = p.vehicle_id WHERE v.registration_number = $1`,
+        [REG],
+      );
+      await c.query(`DELETE FROM vehicles WHERE registration_number = $1 AND business_id = $2`, [REG, businessId]);
+      return rows.map((r) => r.storage_key as string);
+    });
+    for (const k of keys) await getPhotoStorage().delete(k);
   }
 });

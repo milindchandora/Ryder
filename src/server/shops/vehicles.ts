@@ -254,7 +254,31 @@ export async function setVehicleStatus(db: Db, businessId: string, vehicleId: st
 
 // ─── Photos ───────────────────────────────────────────────────────────────────
 
-export const PHOTO_LIMITS = { maxPerVehicle: 6, maxBytes: 5 * 1024 * 1024 };
+/** Every vehicle has 2 to 6 photos (D-34, D-75). */
+export const PHOTO_LIMITS = { minPerVehicle: 2, maxPerVehicle: 6, maxBytes: 5 * 1024 * 1024 };
+
+const TOO_FEW_PHOTOS = `Add at least ${PHOTO_LIMITS.minPerVehicle} photos of the vehicle.`;
+const TOO_MANY_PHOTOS = `A vehicle can have up to ${PHOTO_LIMITS.maxPerVehicle} photos.`;
+
+/** Checks one uploaded photo's size and type (by its content, not its name). */
+function checkPhoto(bytes: Uint8Array): Result<{ ext: NonNullable<ReturnType<typeof detectImageExt>> }> {
+  if (bytes.byteLength === 0) return fail("Choose a photo to upload.");
+  if (bytes.byteLength > PHOTO_LIMITS.maxBytes) return fail("Photo is too large (max 5 MB).");
+  const ext = detectImageExt(bytes);
+  if (!ext) return fail("Upload a JPG, PNG or WebP photo.");
+  return { ok: true, ext };
+}
+
+/** Locks the vehicle row, so two uploads or removals at once can't pass the photo limits together. */
+async function lockVehicle(tx: DbOrTx, businessId: string, vehicleId: string) {
+  const [v] = await tx
+    .select({ id: vehicles.id })
+    .from(vehicles)
+    .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
+    .for("update")
+    .limit(1);
+  return v;
+}
 
 export async function addVehiclePhoto(
   db: Db,
@@ -263,27 +287,29 @@ export async function addVehiclePhoto(
   vehicleId: string,
   bytes: Uint8Array,
 ): Promise<Result> {
+  const checked = checkPhoto(bytes);
+  if (!checked.ok) return checked;
   const [v] = await db
     .select({ id: vehicles.id })
     .from(vehicles)
     .where(and(eq(vehicles.id, vehicleId), eq(vehicles.businessId, businessId)))
     .limit(1);
   if (!v) return fail("Vehicle not found.");
-  if (bytes.byteLength === 0) return fail("Choose a photo to upload.");
-  if (bytes.byteLength > PHOTO_LIMITS.maxBytes) return fail("Photo is too large (max 5 MB).");
-  const ext = detectImageExt(bytes);
-  if (!ext) return fail("Upload a JPG, PNG or WebP photo.");
 
-  const [{ n, last }] = await db
-    .select({ n: count(), last: max(vehiclePhotos.position) })
-    .from(vehiclePhotos)
-    .where(eq(vehiclePhotos.vehicleId, vehicleId));
-  if (n >= PHOTO_LIMITS.maxPerVehicle) return fail(`A vehicle can have up to ${PHOTO_LIMITS.maxPerVehicle} photos.`);
-
-  const storageKey = `vehicles/${vehicleId}/${randomUUID()}.${ext}`;
+  const storageKey = `vehicles/${vehicleId}/${randomUUID()}.${checked.ext}`;
   await storage.put(storageKey, bytes);
-  await db.insert(vehiclePhotos).values({ vehicleId, storageKey, position: (last ?? -1) + 1 });
-  return { ok: true };
+  const saved = await db.transaction(async (tx): Promise<Result> => {
+    if (!(await lockVehicle(tx, businessId, vehicleId))) return fail("Vehicle not found.");
+    const [{ n, last }] = await tx
+      .select({ n: count(), last: max(vehiclePhotos.position) })
+      .from(vehiclePhotos)
+      .where(eq(vehiclePhotos.vehicleId, vehicleId));
+    if (n >= PHOTO_LIMITS.maxPerVehicle) return fail(TOO_MANY_PHOTOS);
+    await tx.insert(vehiclePhotos).values({ vehicleId, storageKey, position: (last ?? -1) + 1 });
+    return { ok: true };
+  });
+  if (!saved.ok) await storage.delete(storageKey);
+  return saved;
 }
 
 export async function removeVehiclePhoto(
@@ -293,15 +319,87 @@ export async function removeVehiclePhoto(
   photoId: string,
 ): Promise<Result> {
   const [photo] = await db
-    .select({ id: vehiclePhotos.id, storageKey: vehiclePhotos.storageKey })
+    .select({ id: vehiclePhotos.id, vehicleId: vehiclePhotos.vehicleId, storageKey: vehiclePhotos.storageKey })
     .from(vehiclePhotos)
     .innerJoin(vehicles, eq(vehicles.id, vehiclePhotos.vehicleId))
     .where(and(eq(vehiclePhotos.id, photoId), eq(vehicles.businessId, businessId)))
     .limit(1);
   if (!photo) return fail("Photo not found.");
-  await db.delete(vehiclePhotos).where(eq(vehiclePhotos.id, photo.id));
-  await storage.delete(photo.storageKey);
-  return { ok: true };
+  const removed = await db.transaction(async (tx): Promise<Result> => {
+    if (!(await lockVehicle(tx, businessId, photo.vehicleId))) return fail("Photo not found.");
+    const [{ n }] = await tx.select({ n: count() }).from(vehiclePhotos).where(eq(vehiclePhotos.vehicleId, photo.vehicleId));
+    if (n <= PHOTO_LIMITS.minPerVehicle) {
+      return fail(`A vehicle needs at least ${PHOTO_LIMITS.minPerVehicle} photos. Add the new photo first, then remove this one.`);
+    }
+    const gone = await tx.delete(vehiclePhotos).where(eq(vehiclePhotos.id, photo.id)).returning({ id: vehiclePhotos.id });
+    return gone.length ? { ok: true } : fail("Photo not found.");
+  });
+  if (removed.ok) await storage.delete(photo.storageKey);
+  return removed;
+}
+
+/** Runs `work` on every item, at most `limit` at a time; waits for each batch to finish, then throws if any failed. */
+async function inBatches<T>(items: T[], limit: number, work: (item: T) => Promise<void>) {
+  for (let i = 0; i < items.length; i += limit) {
+    const results = await Promise.allSettled(items.slice(i, i + limit).map(work));
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
+  }
+}
+
+/**
+ * Adds one or more vehicles of the same model together with their photos (D-75): all or nothing.
+ * `photos` are new uploads (2–6), or `{ fromVehicleId }` for "Add another like this", which copies that vehicle's photos.
+ * Every new vehicle gets its own copy of each photo, so removing one never touches another vehicle.
+ */
+export async function createVehiclesWithPhotos(
+  db: Db,
+  storage: PhotoStorage,
+  businessId: string,
+  input: VehicleInput,
+  registrationText: string,
+  photos: Uint8Array[] | { fromVehicleId: string },
+  now: Date,
+): Promise<Result<{ vehicleIds: string[] }>> {
+  const files: { bytes: Uint8Array; ext: string }[] = [];
+  if (Array.isArray(photos)) {
+    for (const bytes of photos) {
+      const checked = checkPhoto(bytes);
+      if (!checked.ok) return checked;
+      files.push({ bytes, ext: checked.ext });
+    }
+  } else {
+    const source = await getVehicle(db, businessId, photos.fromVehicleId);
+    if (!source) return fail("Vehicle not found.");
+    for (const p of source.photos) {
+      const bytes = await storage.get(p.storageKey);
+      const ext = bytes && detectImageExt(bytes);
+      if (bytes && ext) files.push({ bytes, ext });
+    }
+  }
+  if (files.length < PHOTO_LIMITS.minPerVehicle) return fail(TOO_FEW_PHOTOS);
+  if (files.length > PHOTO_LIMITS.maxPerVehicle) return fail(TOO_MANY_PHOTOS);
+
+  const created = await createVehicles(db, businessId, input, registrationText, now);
+  if (!created.ok) return created;
+
+  const rows = created.vehicleIds.flatMap((vehicleId) =>
+    files.map((f, position) => ({ vehicleId, position, bytes: f.bytes, storageKey: `vehicles/${vehicleId}/${randomUUID()}.${f.ext}` })),
+  );
+  const uploaded: string[] = [];
+  try {
+    await inBatches(rows, 6, async (r) => {
+      await storage.put(r.storageKey, r.bytes);
+      uploaded.push(r.storageKey);
+    });
+    await db.insert(vehiclePhotos).values(rows.map(({ vehicleId, storageKey, position }) => ({ vehicleId, storageKey, position })));
+    return created;
+  } catch {
+    // Undo: the vehicles are brand new (no bookings yet), so they and their photos go again.
+    await db.delete(vehicles).where(and(eq(vehicles.businessId, businessId), inArray(vehicles.id, created.vehicleIds)));
+    await inBatches(uploaded, 6, (k) => storage.delete(k).catch(() => undefined));
+    return fail("The photos couldn't be saved, so the vehicle wasn't added. Please try again.");
+  }
 }
 
 // ─── Reads ────────────────────────────────────────────────────────────────────
@@ -399,18 +497,3 @@ export async function createVehicles(
   }
 }
 
-/** "Add another like this": copies a vehicle's photos (as new files) to the new vehicles. */
-export async function copyVehiclePhotos(db: Db, storage: PhotoStorage, businessId: string, fromVehicleId: string, toVehicleIds: string[]) {
-  const from = await getVehicle(db, businessId, fromVehicleId);
-  if (!from) return;
-  for (const to of toVehicleIds) {
-    for (const [i, p] of from.photos.entries()) {
-      const bytes = await storage.get(p.storageKey);
-      const ext = bytes && detectImageExt(bytes);
-      if (!bytes || !ext) continue;
-      const storageKey = `vehicles/${to}/${randomUUID()}.${ext}`;
-      await storage.put(storageKey, bytes);
-      await db.insert(vehiclePhotos).values({ vehicleId: to, storageKey, position: i });
-    }
-  }
-}

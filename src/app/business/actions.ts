@@ -19,8 +19,7 @@ import {
 } from "@/server/shops/shops";
 import {
   addVehiclePhoto,
-  copyVehiclePhotos,
-  createVehicles,
+  createVehiclesWithPhotos,
   removeVehiclePhoto,
   setVehicleStatus,
   updateVehicle,
@@ -136,13 +135,21 @@ export async function setLateChargeAction(businessId: string, _prev: FormState, 
 
 // ─── Vehicles (owner/admin) ───────────────────────────────────────────────────
 
-/** Adds one vehicle, or several of the same model (one registration number per line). `copyFrom` also copies photos. */
+/**
+ * Adds one vehicle, or several of the same model (one registration number per line), with their photos (D-75).
+ * Photos come from the form (2–6); with `copyFrom` and no new photos, that vehicle's photos are copied.
+ */
 export async function createVehicleAction(businessId: string, copyFrom: string | null, _prev: FormState, fd: FormData): Promise<FormState> {
   const auth = await authorizeShop(businessId, "vehicle.edit");
   if (!auth.ok) return { error: auth.error };
-  const result = await createVehicles(db, businessId, vehicleFromForm(fd), str(fd, "registrationNumbers"), systemClock());
+  const files = fd.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  const photos = copyFrom && files.length === 0
+    ? { fromVehicleId: copyFrom }
+    : await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
+  const result = await createVehiclesWithPhotos(
+    db, getPhotoStorage(), businessId, vehicleFromForm(fd), str(fd, "registrationNumbers"), photos, systemClock(),
+  );
   if (!result.ok) return { error: result.error };
-  if (copyFrom) await copyVehiclePhotos(db, getPhotoStorage(), businessId, copyFrom, result.vehicleIds);
   if (result.vehicleIds.length === 1) redirect(`/business/${businessId}/vehicles/${result.vehicleIds[0]}?created=1`);
   redirect(`/business/${businessId}/vehicles?added=${result.vehicleIds.length}`);
 }

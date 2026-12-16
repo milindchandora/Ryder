@@ -62,16 +62,21 @@ async function VehicleDetail({ params, searchParams }: Props) {
           </Link>
         )}
       </div>
-      {created && <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">Vehicle saved. Add a few photos so customers can see it.</p>}
+      {created && <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">Vehicle saved with its photos.</p>}
 
       <Card title="Photos">
-        {photos.length === 0 && <p className="text-sm text-neutral-600">No photos yet.</p>}
+        <p className={`text-sm ${photos.length < PHOTO_LIMITS.minPerVehicle ? "text-amber-700" : "text-neutral-600"}`}>
+          {photos.length} of {PHOTO_LIMITS.maxPerVehicle} photos
+          {photos.length < PHOTO_LIMITS.minPerVehicle
+            ? ` · every vehicle needs at least ${PHOTO_LIMITS.minPerVehicle}: add ${PHOTO_LIMITS.minPerVehicle - photos.length} more`
+            : ` · at least ${PHOTO_LIMITS.minPerVehicle}; to change one, add the new photo first, then remove the old one`}
+        </p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((p) => (
             <figure key={p.id} className="space-y-2">
               {/* eslint-disable-next-line @next/next/no-img-element -- local dev storage; switch to next/image with R2 */}
               <img src={photoUrl(p.storageKey)} alt={title} className="aspect-[4/3] w-full rounded-lg object-cover" />
-              {canEdit && (
+              {canEdit && photos.length > PHOTO_LIMITS.minPerVehicle && (
                 <ActionForm
                   action={removePhotoAction.bind(null, businessId, p.id)}
                   submitLabel="Remove"

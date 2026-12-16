@@ -3,24 +3,7 @@
 import { useActionState, useRef, useState, useTransition } from "react";
 import type { FormState } from "@/components/action-form";
 import { BUTTON } from "@/components/styles";
-
-const MAX_SIDE = 1600;
-
-/** Shrinks a phone photo to at most 1600 px and re-encodes it as JPEG before upload. */
-async function shrink(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
-    return blob ?? file;
-  } catch {
-    return file; // unknown format: let the server decide
-  }
-}
+import { shrinkPhoto } from "@/components/shrink-photo";
 
 export function PhotoUpload({ action }: { action: (prev: FormState, fd: FormData) => Promise<FormState> }) {
   const [state, run] = useActionState(action, undefined);
@@ -41,7 +24,7 @@ export function PhotoUpload({ action }: { action: (prev: FormState, fd: FormData
           e.target.value = "";
           if (!file) return;
           setPreparing(true);
-          const blob = await shrink(file);
+          const blob = await shrinkPhoto(file);
           setPreparing(false);
           const fd = new FormData();
           fd.set("photo", blob, "photo.jpg");
