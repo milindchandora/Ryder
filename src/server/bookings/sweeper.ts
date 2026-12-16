@@ -214,8 +214,18 @@ async function sendNotBackAlerts(deps: BookingDeps) {
   return n;
 }
 
+export const SMS_SKIPPED_REASON = "Not sent: booking SMS are off until DLT registration (D-76)";
+
 /** Sends queued SMS. A failure is logged and retried; it never undoes a booking change (§13). */
 export async function deliverSms(deps: Pick<BookingDeps, "db" | "clock">, sms: SmsSender, limit = 50) {
+  if (sms.sendsMessages === false) {
+    // The provider sends login codes only (D-76): booking messages are kept as SKIPPED; screens show the same details.
+    await deps.db
+      .update(smsOutbox)
+      .set({ status: "SKIPPED", lastError: SMS_SKIPPED_REASON })
+      .where(eq(smsOutbox.status, "PENDING"));
+    return 0;
+  }
   const pending = await deps.db
     .select()
     .from(smsOutbox)

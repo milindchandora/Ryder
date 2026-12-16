@@ -574,7 +574,7 @@ export const shopTransfers = pgTable("shop_transfers", {
   reversedAt: tsz("reversed_at"),
 });
 
-export const smsStatus = pgEnum("sms_status", ["PENDING", "SENT", "FAILED"]);
+export const smsStatus = pgEnum("sms_status", ["PENDING", "SENT", "FAILED", "SKIPPED"]);
 
 /** SMS waiting to be sent. Written in the same transaction as the change it reports; sent afterwards (§17). */
 export const smsOutbox = pgTable(

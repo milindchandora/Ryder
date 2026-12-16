@@ -520,6 +520,26 @@ describe("reminders and alerts", () => {
     const rows = await db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, bookingId));
     expect(rows.every((r) => r.status === "SENT" && r.attempts === 2)).toBe(true);
   });
+
+  it("a login-codes-only provider keeps booking SMS as SKIPPED, never sends them (D-76)", async () => {
+    const { bookingId, paymentId } = await checkoutAndPay();
+    await processPayment(deps, paymentId);
+    let calls = 0;
+    const otpOnly: SmsSender = {
+      sendsMessages: false,
+      async sendOtp() {},
+      async send() {
+        calls++;
+      },
+    };
+    expect(await deliverSms(deps, otpOnly)).toBe(0);
+    expect(calls).toBe(0);
+    const rows = await db.select().from(smsOutbox).where(eq(smsOutbox.bookingId, bookingId));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.status === "SKIPPED" && r.attempts === 0 && r.lastError?.includes("DLT"))).toBe(true);
+    // A skipped SMS is never picked up again, even by a sender that can send.
+    expect(await deliverSms(deps, sms)).toBe(0);
+  });
 });
 
 describe("one card for several identical vehicles", () => {

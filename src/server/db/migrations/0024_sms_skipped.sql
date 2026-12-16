@@ -1,0 +1,1 @@
+ALTER TYPE "public"."sms_status" ADD VALUE 'SKIPPED';

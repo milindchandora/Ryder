@@ -10,6 +10,7 @@ import { getMemberships } from "@/server/auth/dal";
 import { getSmsSender } from "@/server/integrations/sms";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { systemClock } from "@/lib/time";
+import { reportError } from "@/lib/report-error";
 
 export type PhoneStepState = { phone?: string; error?: string; sent?: boolean } | undefined;
 export type CodeStepState = { error?: string } | undefined;
@@ -29,10 +30,13 @@ export async function requestOtpAction(_prev: PhoneStepState, formData: FormData
   const phone = normalizeIndianMobile(String(formData.get("phone") ?? ""));
   if (!phone) return { error: "Enter a valid 10-digit Indian mobile number." };
 
-  const result = await requestOtp(
-    { db, sms: getSmsSender(), clock: systemClock },
-    { phone, ip: await clientIp() },
-  );
+  let result: Awaited<ReturnType<typeof requestOtp>>;
+  try {
+    result = await requestOtp({ db, sms: getSmsSender(), clock: systemClock }, { phone, ip: await clientIp() });
+  } catch (e) {
+    reportError("OTP SMS could not be sent", e);
+    return { phone, error: "Couldn't send the code. Please try again in a minute." };
+  }
   if (!result.ok) {
     const seconds = Math.ceil(result.retryAfterMs / 1000);
     const wait = seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`;

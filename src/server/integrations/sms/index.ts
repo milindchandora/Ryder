@@ -1,11 +1,15 @@
 import "server-only";
 
+import { OTP_POLICY } from "@/server/auth/otp-policy";
+import { fast2smsSender } from "./fast2sms";
+
 /**
- * The only way RYDER sends SMS. All templates will live here with their DLT template IDs.
- * Phase 1: only the OTP message, sent through a development console provider.
- * The MSG91 provider is added once DLT registration is done (Phase 0).
+ * The only way RYDER sends SMS. SMS_PROVIDER picks the sender:
+ * "console" (development: printed in the server log) or "fast2sms" (login codes only until DLT registration, D-76).
  */
 export interface SmsSender {
+  /** False when this sender can only send login codes: booking messages are then marked SKIPPED, not sent (D-76). */
+  readonly sendsMessages?: boolean;
   sendOtp(phone: string, code: string): Promise<void>;
   /** Any other message (templates live in ./templates.ts). */
   send(phone: string, text: string): Promise<void>;
@@ -28,6 +32,12 @@ export function getSmsSender(): SmsSender {
       throw new Error("SMS_PROVIDER=console is not allowed in production");
     }
     return consoleSender;
+  }
+  if (provider === "fast2sms") {
+    const apiKey = process.env.FAST2SMS_API_KEY;
+    const otpTemplateId = process.env.FAST2SMS_OTP_ID;
+    if (!apiKey || !otpTemplateId) throw new Error("FAST2SMS_API_KEY and FAST2SMS_OTP_ID must be set");
+    return fast2smsSender({ apiKey, otpTemplateId, otpExpiryMinutes: Math.round(OTP_POLICY.ttlMs / 60_000) });
   }
   throw new Error(`SMS provider "${provider}" is not set up yet`);
 }

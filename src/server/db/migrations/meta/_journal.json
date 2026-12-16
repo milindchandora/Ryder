@@ -169,6 +169,13 @@
       "when": 1797315020630,
       "tag": "0023_shop_location",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797440566829,
+      "tag": "0024_sms_skipped",
+      "breakpoints": true
     }
   ]
 }

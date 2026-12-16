@@ -6,7 +6,7 @@
 
 Launching first in Vadodara, Gujarat.
 
-> **Status:** in active development. Phases 1–7 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), the mobile-first customer website (a real paid booking made on a phone), shop subscriptions, and the booking PDF, shop stats and admin panel. Phase 8 (hardening) is under way: security headers, browser tests, CI and error monitoring are done; the live deploy waits for an SMS provider. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
+> **Status:** in active development. Phases 1–7 of 9 are complete: login and roles, shops and vehicles, the availability engine that makes double bookings impossible, bookings with Razorpay payments (verified end to end in test mode), the mobile-first customer website (a real paid booking made on a phone), shop subscriptions, and the booking PDF, shop stats and admin panel. Phase 8 (hardening) is under way: security headers, browser tests, CI and error monitoring are done; login codes go through Fast2SMS; the live deploy waits for the production database. See the [build plan](RYDER_INSTRUCTIONS.md#part-c--build-order).
 
 ---
 
@@ -40,12 +40,12 @@ Launching first in Vadodara, Gujarat.
 
 ## Tech stack
 
-**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · **pdfkit** (booking PDFs, drawn directly) · **Cloudinary** (vehicle photos) · planned: an SMS provider for login codes
+**Next.js 16** (App Router, Server Actions, Cache Components) · **TypeScript** (strict) · **React 19** · **Tailwind CSS 4** · **PostgreSQL** · **Drizzle ORM** with SQL migrations · **Zod** · **Vitest** (unit tests and integration tests against a real database) · **Razorpay** (payments, test mode) · **pdfkit** (booking PDFs, drawn directly) · **Cloudinary** (vehicle photos) · **Fast2SMS** (login codes; booking SMS after DLT registration)
 
 ## Tests
 
 ```bash
-npm run test:all        # 305 tests: unit + integration against a real PostgreSQL database
+npm run test:all        # 311 tests: unit + integration against a real PostgreSQL database
 npm run load:seed       # fill the separate ryder_load database (~1M bookings, about 9 minutes)
 npm run load:check      # time searches, pages, the sweeper and PDFs against targets
 npm run verify:roles    # HTTP checks: each role can open only its own pages
@@ -82,7 +82,7 @@ Needs Node.js 24 and PostgreSQL 16 or newer.
 4. `npm run db:migrate && npm run db:seed`
 5. `npm run dev` → open http://localhost:3000
 
-SMS isn't connected in development: when you request an OTP, the code is printed in the terminal running `npm run dev`.
+SMS isn't connected in development: when you request an OTP, the code is printed in the terminal running `npm run dev`. With `SMS_PROVIDER=fast2sms` (and `FAST2SMS_API_KEY`, `FAST2SMS_OTP_ID`) login codes go to the real phone; booking SMS are kept in the outbox as skipped until DLT registration.
 
 | Log in as | Phone |
 |---|---|
