@@ -12,7 +12,7 @@ import { normalizeIndianMobile } from "@/lib/phone";
 import { systemClock } from "@/lib/time";
 import { reportError } from "@/lib/report-error";
 
-export type PhoneStepState = { phone?: string; error?: string; sent?: boolean } | undefined;
+export type PhoneStepState = { phone?: string; error?: string; sent?: boolean; via?: "SMS" | "WHATSAPP" } | undefined;
 export type CodeStepState = { error?: string } | undefined;
 
 async function clientIp(): Promise<string | null> {
@@ -31,8 +31,11 @@ export async function requestOtpAction(_prev: PhoneStepState, formData: FormData
   if (!phone) return { error: "Enter a valid 10-digit Indian mobile number." };
 
   let result: Awaited<ReturnType<typeof requestOtp>>;
+  let via: "SMS" | "WHATSAPP" = "SMS";
   try {
-    result = await requestOtp({ db, sms: getSmsSender(), clock: systemClock }, { phone, ip: await clientIp() });
+    const sms = getSmsSender();
+    via = sms.channel ?? "SMS";
+    result = await requestOtp({ db, sms, clock: systemClock }, { phone, ip: await clientIp() });
   } catch (e) {
     reportError("OTP SMS could not be sent", e);
     return { phone, error: "Couldn't send the code. Please try again in a minute." };
@@ -42,7 +45,7 @@ export async function requestOtpAction(_prev: PhoneStepState, formData: FormData
     const wait = seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`;
     return { phone, error: `Too many requests. Please try again in ${wait}.` };
   }
-  return { phone, sent: true };
+  return { phone, sent: true, via };
 }
 
 export async function verifyOtpAction(_prev: CodeStepState, formData: FormData): Promise<CodeStepState> {

@@ -2,12 +2,16 @@ import "server-only";
 
 import { OTP_POLICY } from "@/server/auth/otp-policy";
 import { fast2smsSender } from "./fast2sms";
+import { whatsappSender } from "./whatsapp";
 
 /**
  * The only way RYDER sends SMS. SMS_PROVIDER picks the sender:
- * "console" (development: printed in the server log) or "fast2sms" (login codes only until DLT registration, D-76).
+ * "console" (development: printed in the server log), "whatsapp" (login codes on WhatsApp, D-77)
+ * or "fast2sms" (login codes by SMS, needs DLT templates, D-76).
  */
 export interface SmsSender {
+  /** Where the login code arrives; shown on the login page. Default SMS. */
+  readonly channel?: "SMS" | "WHATSAPP";
   /** False when this sender can only send login codes: booking messages are then marked SKIPPED, not sent (D-76). */
   readonly sendsMessages?: boolean;
   sendOtp(phone: string, code: string): Promise<void>;
@@ -32,6 +36,16 @@ export function getSmsSender(): SmsSender {
       throw new Error("SMS_PROVIDER=console is not allowed in production");
     }
     return consoleSender;
+  }
+  if (provider === "whatsapp") {
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const templateName = process.env.WHATSAPP_OTP_TEMPLATE;
+    if (!accessToken || !phoneNumberId || !templateName) {
+      throw new Error("WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_OTP_TEMPLATE must be set");
+    }
+    const languageCode = process.env.WHATSAPP_OTP_LANGUAGE || "en_US";
+    return whatsappSender({ accessToken, phoneNumberId, templateName, languageCode });
   }
   if (provider === "fast2sms") {
     const apiKey = process.env.FAST2SMS_API_KEY;

@@ -51,7 +51,16 @@ export function LoginForm() {
         <input type="hidden" name="phone" value={phoneState.phone} />
         <input type="hidden" name="next" value={next} />
         <p className="text-sm text-neutral-600">
-          We sent a 6-digit code to <strong>+91 {phoneState.phone?.slice(3)}</strong>. It is valid for 5 minutes.
+          {phoneState.via === "WHATSAPP" ? (
+            <>
+              We sent a 6-digit code on <strong>WhatsApp</strong> to <strong>+91 {phoneState.phone?.slice(3)}</strong>.
+              It is valid for 5 minutes.
+            </>
+          ) : (
+            <>
+              We sent a 6-digit code to <strong>+91 {phoneState.phone?.slice(3)}</strong>. It is valid for 5 minutes.
+            </>
+          )}
         </p>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">Enter the 6-digit code</span>
